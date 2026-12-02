@@ -1,17 +1,19 @@
 <!--
 SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
+SPDX-FileCopyrightText: 2026 ClassQuiz contributors
 
 SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
+	// Final podium, shown on the teacher's screen and on every player's device.
 	import { onMount } from 'svelte';
 	import { getLocalization } from '$lib/i18n';
+	import { fade, fly } from 'svelte/transition';
+	import confetti from 'canvas-confetti';
 
 	const { t } = getLocalization();
 
-	import { fly } from 'svelte/transition';
-	import confetti from 'canvas-confetti';
 	interface Props {
 		data: any;
 		username?: any;
@@ -20,57 +22,80 @@ SPDX-License-Identifier: MPL-2.0
 
 	let { data = $bindable(), username, show_final_results }: Props = $props();
 
-	let player_names = $derived(Object.keys(data).sort((a, b) => {
-		const scoreA = parseFloat(data[a]) || 0;
-		const scoreB = parseFloat(data[b]) || 0;
-		return scoreB - scoreA;
-	}));
+	let player_names = $derived(
+		Object.keys(data).sort((a, b) => {
+			const scoreA = parseFloat(data[a]) || 0;
+			const scoreB = parseFloat(data[b]) || 0;
+			return scoreB - scoreA;
+		})
+	);
 
-	let player_count_or_five = $derived(player_names.length >= 5 ? 5 : player_names.length);
+	// Podium columns left to right: 2nd, 1st, 3rd. Revealed 3rd -> 2nd -> 1st.
+	const podium = [
+		{ place: 1, height: 'h-36', color: 'bg-slate-400', delay: 1200 },
+		{ place: 0, height: 'h-52', color: 'bg-accent-500', delay: 2200 },
+		{ place: 2, height: 'h-28', color: 'bg-amber-700', delay: 400 }
+	];
+	const CONFETTI_AT = 2600;
 
 	let canvas: HTMLCanvasElement = $state();
 	onMount(() => {
-		setTimeout(
-			() => {
-				confetti.create(canvas, {
-					resize: true,
-					useWorker: true
-				});
-				confetti({ particleCount: 200, spread: 160 });
-			},
-			player_count_or_five * 1200 - 800
-		);
+		const id = setTimeout(() => {
+			confetti.create(canvas, { resize: true, useWorker: true });
+			confetti({ particleCount: 200, spread: 160 });
+		}, CONFETTI_AT);
+		return () => clearTimeout(id);
 	});
+
+	const my_place = $derived(player_names.indexOf(username));
 </script>
 
 {#if show_final_results}
-	<canvas bind:this={canvas}></canvas>
-	<div>
-		{#each player_names as player, i}
-			{#if i <= player_count_or_five - 1}
-				<p
-					in:fly|global={{ y: -300, delay: player_count_or_five * 1200 - (i + 1) * 1000 }}
-					style="font-size: {player_count_or_five - i / 2}rem"
-					class="text-center"
-				>
-					{$t('play_page.final_result_rank', {
-						place: i + 1,
-						username: player,
-						points: data[player]
-					})}
-				</p>
-			{/if}
-		{/each}
-	</div>
-	{#if data[username]}
-		<div class="fixed bottom-0 left-0 flex justify-center w-full mb-6">
-			<div class="mx-auto p-2 border-[#B07156] border-4 rounded-sm">
-				<p class="text-center">{$t('play_page.your_score', { score: data[username] })}</p>
-				{#each player_names as player, i}
-					{#if player === username}
-						<p class="text-center">{$t('play_page.your_place', { place: i + 1 })}</p>
-					{/if}
+	<canvas bind:this={canvas} class="pointer-events-none fixed inset-0 w-full h-full"></canvas>
+	<div class="w-full max-w-4xl mx-auto px-6 pt-8 pb-32 text-ink dark:text-ink-dark">
+		<h1 class="text-center text-5xl font-black tracking-tight">{$t('host.final_results')}</h1>
+
+		<div class="mt-10 grid grid-cols-3 items-end gap-4">
+			{#each podium as column}
+				{@const name = player_names[column.place]}
+				{#if name}
+					<div class="flex flex-col items-center min-w-0" in:fly|global={{ y: 120, delay: column.delay, duration: 600 }}>
+						<p class="w-full text-center text-2xl font-extrabold truncate">{name}</p>
+						<p class="text-lg tabular-nums text-ink/70 dark:text-ink-dark/70">{data[name]}</p>
+						<div
+							class="mt-2 w-full rounded-t-2xl {column.height} {column.color} shadow-lg flex justify-center pt-3 text-5xl font-black text-white"
+						>
+							{column.place + 1}
+						</div>
+					</div>
+				{:else}
+					<div></div>
+				{/if}
+			{/each}
+		</div>
+
+		{#if player_names.length > 3}
+			<ol class="mt-6 flex flex-col gap-2" in:fade|global={{ delay: CONFETTI_AT + 400 }}>
+				{#each player_names.slice(3, 5) as name, i}
+					<li
+						class="flex items-center gap-4 rounded-2xl px-5 py-3 bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10"
+					>
+						<span class="w-8 text-xl font-black text-ink/60 dark:text-ink-dark/60">{i + 4}.</span>
+						<span class="flex-1 min-w-0 truncate text-xl font-bold">{name}</span>
+						<span class="text-xl font-black tabular-nums">{data[name]}</span>
+					</li>
 				{/each}
+			</ol>
+		{/if}
+	</div>
+
+	{#if username && my_place !== -1}
+		<div class="fixed bottom-4 inset-x-0 flex justify-center px-4" in:fly|global={{ y: 40, delay: CONFETTI_AT }}>
+			<div
+				class="rounded-2xl bg-surface dark:bg-surface-dark border-2 border-brand-300 shadow-xl px-6 py-3 text-center"
+			>
+				<p class="text-lg font-bold">{$t('play_page.your_score', { score: data[username] })}</p>
+				<p>{$t('play_page.your_place', { place: my_place + 1 })}</p>
 			</div>
 		</div>
 	{/if}

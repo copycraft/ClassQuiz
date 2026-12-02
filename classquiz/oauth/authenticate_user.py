@@ -17,6 +17,9 @@ settings = settings()
 async def log_user_in(user: User | None, request: Request, response: Response):
     if user is None:
         raise HTTPException(status_code=401, detail="User not matched!")
+    # Every way of logging in (password, passkey, OAuth) ends here, so this is the approval gate.
+    if not user.approved:
+        raise HTTPException(status_code=403, detail="pending_approval")
     remote_ip = None
     forwarded_for_header = request.headers.get("X-Forwarded-For")
     if forwarded_for_header is None:

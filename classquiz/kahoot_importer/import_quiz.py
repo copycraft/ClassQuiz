@@ -24,11 +24,15 @@ async def _download_image(url: str) -> bytes:
         return await resp.read()
 
 
-DEFAULT_COLORS = ["#D6EDC9", "#B07156", "#7F7057", "#4E6E58"]
+DEFAULT_COLORS = ["#ef476f", "#3a86ff", "#ffb703", "#06c48c"]
 
 
 async def handle_image_upload(url: str, user: User) -> StorageItem:
     image_bytes = await _download_image(url)
+    return await store_image(image_bytes, user)
+
+
+async def store_image(image_bytes: bytes, user: User) -> StorageItem:
     file_obj = StorageItem(
         id=uuid.uuid4(),
         uploaded_at=datetime.now(),

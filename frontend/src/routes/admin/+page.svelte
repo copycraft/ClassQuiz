@@ -9,6 +9,7 @@ SPDX-License-Identifier: MPL-2.0
 	import { getLocalization } from '$lib/i18n';
 	import { navbarVisible } from '$lib/stores.svelte.ts';
 	import SomeAdminScreen from '$lib/admin.svelte';
+	import StudentPacedDashboard from '$lib/play/admin/student_paced_dashboard.svelte';
 	import GameNotStarted from '$lib/play/admin/game_not_started.svelte';
 	import { browser } from '$app/environment';
 	import { onMount } from 'svelte';
@@ -42,6 +43,7 @@ SPDX-License-Identifier: MPL-2.0
 		public timer_res: string;
 		public question_results: any;
 		public answer_count: number;
+		public answered: string[];
 		public shown_question_now: number;
 		public final_results: Array<null> | Array<Array<PlayerAnswer>>;
 		public game_started: boolean;
@@ -61,6 +63,7 @@ SPDX-License-Identifier: MPL-2.0
 			this.game_started = $state(false);
 			this.question_results = $state(null);
 			this.answer_count = $state(0);
+			this.answered = $state([]);
 		}
 
 		is_game_ready_to_start(): boolean {
@@ -133,13 +136,53 @@ SPDX-License-Identifier: MPL-2.0
 		const session_id = d.session_id;
 	});
 
+	// After a reload or a dropped connection the server sends where the game stands.
+	const apply_state = (s) => {
+		game_state.players = s.players;
+		game_state.player_scores = s.player_scores;
+		game_state.game_started = s.started;
+		if (!s.started || s.pacing === 'student') return;
+		game_state.answered = s.answered;
+		game_state.answer_count = s.answered.length;
+		if (s.current_question < 0) return;
+		game_state.selected_question = s.current_question;
+		game_state.shown_question_now = s.current_question;
+		if (s.final_results) {
+			game_state.timer_res = '0';
+			game_state.final_results = s.final_results;
+		} else if (s.question_results) {
+			game_state.timer_res = '0';
+			game_state.question_results = s.question_results;
+		} else {
+			game_state.question_results = null;
+			game_state.timer_res = String(s.seconds_left);
+		}
+	};
+
 	socket.on('registered_as_admin', (data) => {
 		game_state.quiz_data = JSON.parse(data['game']);
-		console.log(game_state.quiz_data);
+		if (data.state) apply_state(data.state);
 		success = true;
 	});
+	let connection_lost = $state(false);
+	socket.on('disconnect', () => (connection_lost = true));
+	// The connection came back (Wi-Fi blip, server restart): register again, the server restores the game.
+	socket.on('connect', () => {
+		connection_lost = false;
+		if (success) connect();
+	});
 	socket.on('player_joined', (int_data) => {
-		game_state.players = [...game_state.players, int_data];
+		game_state.players = [
+			...game_state.players.filter((p) => p.username !== int_data.username),
+			{ ...int_data, connected: true }
+		];
+	});
+	socket.on('player_connection', (d) => {
+		const player = game_state.players.find((p) => p.username === d.username);
+		if (player) player.connected = d.connected;
+	});
+	socket.on('final_scores', (d) => {
+		game_state.player_scores = d.player_scores;
 	});
 	socket.on('already_registered_as_admin', () => {
 		// eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -214,8 +257,13 @@ SPDX-License-Identifier: MPL-2.0
 		JSON.stringify(game_state.final_results) !== JSON.stringify([null])
 	);
 
+	let student_paced = $derived(game_state.quiz_data?.options?.pacing === 'student');
+
 	// This function in called in every keyboard event in this page
 	const next_action = () => {
+		if (student_paced) {
+			return; // players move on by themselves
+		}
 		if (
 			game_state.is_active_question_last_question() &&
 			(game_state.is_question_results_visible() || game_state.is_active_question_slide())
@@ -239,6 +287,13 @@ SPDX-License-Identifier: MPL-2.0
 </script>
 
 <svelte:window onbeforeunload={confirmUnload} />
+{#if connection_lost}
+	<div class="fixed bottom-4 inset-x-0 z-50 flex justify-center pointer-events-none">
+		<p class="rounded-full bg-amber-500 text-black font-semibold px-5 py-2 shadow-lg">
+			{$t('host.reconnecting')}
+		</p>
+	</div>
+{/if}
 <svelte:head>
 	<title>ClassQuiz - Host</title>
 </svelte:head>
@@ -303,6 +358,10 @@ SPDX-License-Identifier: MPL-2.0
 			{socket_game_controls}
 			cqc_code={page.url.searchParams.get('cqc_code')}
 		/>
+	{:else if student_paced}
+		{#if !show_final_results}
+			<StudentPacedDashboard {game_pin} bind:game_state />
+		{/if}
 	{:else}
 		<SomeAdminScreen {game_token} {bg_color} bind:game_state />
 	{/if}

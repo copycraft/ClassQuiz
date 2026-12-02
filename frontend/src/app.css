@@ -11,6 +11,34 @@ SPDX-License-Identifier: MPL-2.0
 @plugin "@tailwindcss/typography";
 @tailwind utilities;
 
+/* dark: utilities follow the theme toggle (the .dark class on <html>), not only the OS setting */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Theme: one violet brand colour, a warm accent, and neutral surfaces for light and dark mode */
+@theme {
+	--color-brand-50: #f3f1ff;
+	--color-brand-100: #e9e5ff;
+	--color-brand-200: #d4ccff;
+	--color-brand-300: #b3a5ff;
+	--color-brand-400: #8f7bff;
+	--color-brand-500: #6d5dfc;
+	--color-brand-600: #5a45ee;
+	--color-brand-700: #4a36d1;
+	--color-brand-800: #3d2ea8;
+	--color-brand-900: #2f2580;
+	--color-accent-400: #ffc542;
+	--color-accent-500: #ffb020;
+	--color-surface: #ffffff;
+	--color-surface-dark: #1c1930;
+	--color-page: #f5f4fb;
+	--color-page-dark: #12101f;
+	--color-ink: #1d1b33;
+	--color-ink-dark: #f2f0ff;
+	--font-sans:
+		'Segoe UI Variable Text', 'Segoe UI', ui-rounded, system-ui, -apple-system, Roboto,
+		'Helvetica Neue', Arial, sans-serif;
+}
+
 .marck-script {
 	font-family: 'Marck Script';
 }
@@ -20,7 +48,7 @@ SPDX-License-Identifier: MPL-2.0
 }
 
 .link-hover:hover {
-	color: #4e6e58;
+	color: var(--color-brand-600);
 }
 @layer base {
 	button:not(:disabled),
@@ -30,16 +58,16 @@ SPDX-License-Identifier: MPL-2.0
 }
 
 @utility normal-background {
-	@apply bg-gradient-to-r from-[#009444] via-[#39b54a] to-[#8dc63f] dark:bg-[#0f2702] dark:from-[#0f2702] dark:via-[#0f2702] dark:to-[#0f2702];
+	@apply bg-page dark:bg-page-dark;
 }
 
 @utility admin-button {
-	@apply px-4 py-2 leading-5 text-white transition-colors duration-200 transform bg-gray-700 rounded-sm text-center hover:bg-gray-600 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50;
+	@apply px-4 py-2 leading-5 text-white transition-colors duration-200 transform bg-brand-500 rounded-xl text-center font-semibold hover:bg-brand-600 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 @utility action-button {
-	@apply px-4 py-2 leading-5 text-black dark:text-white transition-colors duration-200 transform bg-gray-50 dark:bg-gray-700 rounded-sm text-center hover:bg-gray-300 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-gray-600;
+	@apply px-4 py-2 leading-5 text-ink dark:text-ink-dark transition-colors duration-200 transform bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10 rounded-xl text-center hover:bg-brand-50 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-white/5;
 }
 @utility btn-nav {
-	@apply text-lg font-medium px-3 text-gray-600 hover:text-green-600 py-1.5 transition-all duration-300;
+	@apply text-base font-medium px-3 py-1.5 rounded-lg text-ink/70 dark:text-ink-dark/80 hover:text-brand-600 hover:bg-brand-50 dark:hover:text-brand-300 dark:hover:bg-white/5 transition-all duration-200;
 }

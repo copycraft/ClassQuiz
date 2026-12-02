@@ -13,3 +13,9 @@ survey.json
 .coverage
 export_deta.py
 target/
+
+# Uploaded files when running with docker compose
+/uploads/
+
+# Local test account for the docker compose setup (contains a password)
+/local-test-account.txt

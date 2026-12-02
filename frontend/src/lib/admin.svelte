@@ -7,6 +7,7 @@ SPDX-License-Identifier: MPL-2.0
 <script lang="ts">
 	import { getLocalization } from '$lib/i18n';
 	import { socket } from './socket';
+	import { onMount } from 'svelte';
 	import { QuizQuestionType } from '$lib/quiz_types';
 	import Spinner from '$lib/Spinner.svelte';
 	import Controls from '$lib/play/admin/controls.svelte';
@@ -15,7 +16,7 @@ SPDX-License-Identifier: MPL-2.0
 	import type { IGameState } from '$lib/play/admin/game_state.ts';
 
 	const { t } = getLocalization();
-	const default_colors = ['#D6EDC9', '#B07156', '#7F7057', '#4E6E58'];
+	const default_colors = ['#ef476f', '#3a86ff', '#ffb703', '#06c48c'];
 
 	let final_results_clicked = $state(false);
 	let timer_interval: NodeJS.Timeout;
@@ -38,6 +39,7 @@ SPDX-License-Identifier: MPL-2.0
 		game_state.timer_res = game_state.quiz_data.questions[data.question_index].time;
 		game_state.selected_question = game_state.selected_question + 1;
 		game_state.answer_count = 0;
+		game_state.answered = [];
 
 		clearInterval(timer_interval);
 		timer(game_state.timer_res);
@@ -63,9 +65,26 @@ SPDX-License-Identifier: MPL-2.0
 		game_state.timer_res = '0';
 	});
 
-	socket.on('player_answer', (_) => {
+	socket.on('player_answer', (d) => {
 		game_state.answer_count += 1;
+		if (d?.username) game_state.answered = [...game_state.answered, d.username];
 	});
+
+	// A reloaded teacher tab comes back mid-question: keep counting down from where the game is.
+	onMount(() => {
+		if (JSON.stringify(game_state.final_results) !== JSON.stringify([null])) {
+			final_results_clicked = true;
+		} else if (game_state.selected_question >= 0 && game_state.timer_res && game_state.timer_res !== '0') {
+			timer(game_state.timer_res);
+		}
+	});
+
+	// Connected players who haven't answered the current question yet
+	const waiting_for = $derived(
+		game_state.players
+			.filter((p) => p.connected !== false && !game_state.answered.includes(p.username))
+			.map((p) => p.username)
+	);
 
 	const timer = (time: string) => {
 		let seconds = Number(time);
@@ -88,9 +107,11 @@ SPDX-License-Identifier: MPL-2.0
 	<Controls {bg_color} {socket_game_controls} {game_token} bind:game_state />
 {/if}
 {#if game_state.timer_res !== '0' && game_state.selected_question >= 0}
+	<!-- Time left, as a slim bar under the controls -->
 	<span
-		class="fixed top-0 bg-red-500 h-8 transition-all"
-		class:mt-10={game_state.control_visible}
+		class="fixed left-0 z-20 h-1.5 rounded-r-full bg-brand-500 transition-[width] duration-1000 ease-linear"
+		class:top-14={game_state.control_visible}
+		class:top-0={!game_state.control_visible}
 		style="width: {(100 /
 			parseInt(game_state.quiz_data.questions[game_state.selected_question].time)) *
 			parseInt(game_state.timer_res)}vw"
@@ -98,9 +119,9 @@ SPDX-License-Identifier: MPL-2.0
 {/if}
 
 <div
-	class="w-full h-full"
-	class:pt-28={game_state.control_visible}
-	class:pt-12={!game_state.control_visible}
+	class="w-full h-full text-ink dark:text-ink-dark"
+	class:pt-20={game_state.control_visible}
+	class:pt-8={!game_state.control_visible}
 >
 	{#if game_state.timer_res !== undefined && !final_results_clicked && !game_state.question_results}
 		<!-- Question is shown -->
@@ -118,6 +139,7 @@ SPDX-License-Identifier: MPL-2.0
 				selected_question={game_state.selected_question}
 				timer_res={game_state.timer_res}
 				answer_count={game_state.answer_count}
+				{waiting_for}
 				{default_colors}
 			/>
 		{/if}
@@ -126,18 +148,29 @@ SPDX-License-Identifier: MPL-2.0
 	{#if game_state.timer_res === '0' && JSON.stringify(game_state.final_results) === JSON.stringify( [null] ) && game_state.quiz_data.questions[game_state.selected_question].type !== QuizQuestionType.SLIDE && game_state.question_results !== null && game_state.quiz_data.questions[game_state.selected_question]?.hide_results !== true}
 		{#if game_state.question_results === undefined}
 			{#if !final_results_clicked}
-				<div class="w-full flex justify-center">
-					<h1 class="text-3xl">{$t('admin_page.no_answers')}</h1>
+				<div class="w-full flex justify-center px-6">
+					<p
+						class="rounded-3xl bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10 px-10 py-8 text-3xl font-bold"
+					>
+						{$t('admin_page.no_answers')}
+					</p>
 				</div>
 			{/if}
 		{:else if game_state.quiz_data.questions[game_state.selected_question].type === QuizQuestionType.VOTING}
 			{#await import('$lib/play/admin/voting_results.svelte')}
 				<Spinner />
 			{:then c}
-				<c.default
-					data={game_state.question_results}
-					question={game_state.quiz_data.questions[game_state.selected_question]}
-				/>
+				<div class="w-full max-w-4xl mx-auto px-6 pb-10">
+					<section
+						class="rounded-3xl bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10 shadow-xl shadow-brand-500/10 p-6"
+					>
+						<h2 class="text-2xl font-extrabold mb-5">{$t('host.answers_chart')}</h2>
+						<c.default
+							data={game_state.question_results}
+							question={game_state.quiz_data.questions[game_state.selected_question]}
+						/>
+					</section>
+				</div>
 			{/await}
 		{:else}
 			{#await import('$lib/play/admin/results.svelte')}
@@ -153,19 +186,17 @@ SPDX-License-Identifier: MPL-2.0
 	{/if}
 	<br />
 	{#if game_state.selected_question === -1}
-		<div class="flex flex-col justify-center w-screen h-full">
-			<h1 class="text-7xl text-center">{@html game_state.quiz_data.title}</h1>
-			<p class="text-3xl pt-8 text-center">{@html game_state.quiz_data.description}</p>
+		<div class="flex flex-col items-center justify-center text-center px-6 min-h-[70vh] gap-6">
+			<h1 class="text-6xl md:text-7xl font-black tracking-tight">{@html game_state.quiz_data.title}</h1>
+			<p class="text-2xl md:text-3xl text-ink/70 dark:text-ink-dark/70 max-w-4xl">
+				{@html game_state.quiz_data.description}
+			</p>
 			{#if game_state.quiz_data.cover_image}
-				<div class="flex justify-center align-middle items-center">
-					<div class="h-[30vh] m-auto w-auto mt-12">
-						<img
-							class="max-h-full max-w-full block"
-							src="/api/v1/storage/download/{game_state.quiz_data.cover_image}"
-							alt="Not provided"
-						/>
-					</div>
-				</div>
+				<img
+					class="max-h-[35vh] w-auto rounded-3xl shadow-xl"
+					src="/api/v1/storage/download/{game_state.quiz_data.cover_image}"
+					alt=""
+				/>
 			{/if}
 		</div>
 	{/if}

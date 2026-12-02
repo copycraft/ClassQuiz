@@ -36,6 +36,8 @@ SPDX-License-Identifier: MPL-2.0
 		} else if (res.status === 202) {
 			step += 1;
 			selected_method = null;
+		} else if (res.status === 403) {
+			alert($t('login.pending_approval'));
 		} else if (res.status === 401) {
 			let data;
 			try {

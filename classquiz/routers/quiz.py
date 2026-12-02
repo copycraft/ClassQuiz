@@ -9,6 +9,7 @@ import re
 import uuid
 from datetime import datetime
 from random import randint
+from typing import Literal
 
 import ormar.exceptions
 
@@ -19,9 +20,11 @@ from pydantic import ValidationError, BaseModel
 
 from classquiz.auth import get_current_user
 from classquiz.config import redis, settings, storage, meilisearch
-from classquiz.db.models import Quiz, User, PlayGame, GameInLobby, QuizQuestion, QuizQuestionType
+from classquiz.db.models import Quiz, User, PlayGame, GameInLobby, GameOptions, QuizQuestion, QuizQuestionType
 from classquiz.helpers.box_controller import generate_code
 from classquiz.kahoot_importer.import_quiz import import_quiz
+from classquiz.quizizz_importer.import_quiz import import_quiz as import_quizizz_quiz
+from classquiz.quizizz_importer.parse import QUIZ_ID_REGEX as QUIZIZZ_ID_REGEX
 import urllib.parse
 
 settings = settings()
@@ -82,6 +85,8 @@ async def start_quiz(
     custom_field: str | None = None,
     cqcs_enabled: bool = False,
     randomize_answers: bool = False,
+    accuracy_only: bool = False,
+    pacing: Literal["host", "student"] = "host",
     user: User = Depends(get_current_user),
 ):
     try:
@@ -98,6 +103,9 @@ async def start_quiz(
     game_pin = randint(100000, 999999)
     if custom_field == "":
         custom_field = None
+    if pacing == "student":
+        # Buzzers follow the teacher's current question, which student-paced games don't have.
+        cqcs_enabled = False
     game = await redis.get(f"game:{game_pin}")
     while game is not None:
         game_pin = randint(100000, 999999)
@@ -125,6 +133,7 @@ async def start_quiz(
         background_color=quiz.background_color,
         custom_field=custom_field,
         background_image=quiz.background_image,
+        options=GameOptions(accuracy_only=accuracy_only, pacing=pacing),
     )
     code = None
     if cqcs_enabled:
@@ -193,6 +202,19 @@ async def import_quiz_route(quiz_id: str, user: User = Depends(get_current_user)
             return resp_data
     except ValidationError:
         raise HTTPException(400, detail="unsupported")
+
+
+@router.post("/import/quizizz/{quiz_id}")
+async def import_quizizz_quiz_route(quiz_id: str, user: User = Depends(get_current_user)):
+    quiz_id = quiz_id.lower()
+    if not QUIZIZZ_ID_REGEX.match(quiz_id):
+        raise HTTPException(status_code=400, detail="badly formed quiz id")
+    if user.storage_used > settings.free_storage_limit:
+        raise HTTPException(status_code=409, detail="Storage limit reached")
+    result = await import_quizizz_quiz(quiz_id, user)
+    if isinstance(result, int):
+        raise HTTPException(status_code=result, detail="quizizz")
+    return {"quiz_id": str(result.quiz.id), "imported": result.imported, "skipped": result.skipped}
 
 
 @router.delete("/delete/{quiz_id}")

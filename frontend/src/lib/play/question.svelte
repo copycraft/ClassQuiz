@@ -130,7 +130,7 @@ SPDX-License-Identifier: MPL-2.0
 	});
 
 	const get_div_height = (): string => {
-		if (game_mode === 'normal') {
+		if (game_mode === 'normal' || game_mode === 'lite') {
 			if (question.image) {
 				return '66.666667';
 			} else {
@@ -140,11 +140,12 @@ SPDX-License-Identifier: MPL-2.0
 			return '100';
 		}
 	};
-	const default_colors = ['#D6EDC9', '#B07156', '#7F7057', '#4E6E58'];
+	const default_colors = ['#ef476f', '#3a86ff', '#ffb703', '#06c48c'];
 </script>
 
 <div class="h-screen w-screen">
-	{#if game_mode === 'normal'}
+	<!-- 'lite' (Fast): like 'normal' (question, pictures, answers) but with a plain countdown instead of the animated ring -->
+	{#if game_mode === 'normal' || game_mode === 'lite'}
 		<div
 			class="flex flex-col justify-start"
 			class:mt-10={[QuizQuestionType.RANGE, QuizQuestionType.ORDER, QuizQuestionType.TEXT]}
@@ -171,7 +172,14 @@ SPDX-License-Identifier: MPL-2.0
 				<div
 					class="absolute top-0 bottom-0 left-0 right-0 m-auto rounded-full h-fit w-fit border-2 border-black shadow-2xl z-40"
 				>
-					<CircularTimer text={timer_res} progress={circular_progress} color="#ef4444" />
+					{#if game_mode === 'lite'}
+						<span
+							class="grid place-items-center size-20 rounded-full bg-white text-black text-3xl font-bold"
+							>{timer_res}</span
+						>
+					{:else}
+						<CircularTimer text={timer_res} progress={circular_progress} color="#ef4444" />
+					{/if}
 				</div>
 
 				<div class="grid grid-rows-2 grid-flow-col auto-cols-auto gap-2 w-full p-4 h-full">
@@ -191,6 +199,12 @@ SPDX-License-Identifier: MPL-2.0
 									alt="Icon"
 									src={kahoot_icons[i]}
 								/>
+							{:else if game_mode === 'lite'}
+								<!-- Fast: the shape symbol plus the answer text -->
+								<span class="m-auto flex flex-col items-center gap-2">
+									<img class="h-14 max-h-[40%]" alt="" src={kahoot_icons[i]} />
+									<span class="text-xl font-semibold">{answer.answer}</span>
+								</span>
 							{:else}
 								<p class="m-auto">{answer.answer}</p>
 							{/if}
@@ -270,7 +284,7 @@ SPDX-License-Identifier: MPL-2.0
 					<div
 						class="w-full h-fit flex-row rounded-lg p-2 align-middle"
 						animate:flip={{ duration: 100 }}
-						style="background-color: {answer.color ?? '#b07156'}"
+						style="background-color: {answer.color ?? '#6d5dfc'}"
 					>
 						<button
 							onclick={() => {

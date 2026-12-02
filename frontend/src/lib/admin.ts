@@ -55,6 +55,7 @@ export const getWinnersSorted = (
 
 export interface Player {
 	username: string;
+	connected?: boolean; // false while the player's device is offline
 }
 
 export interface PlayerAnswer {

@@ -1,15 +1,14 @@
 <!--
 SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
+SPDX-FileCopyrightText: 2026 ClassQuiz contributors
 
 SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
-	// import AudioPlayer from '$lib/play/audio_player.svelte';
 	import ControllerCodeDisplay from '$lib/components/controller/code.svelte';
 	import { getLocalization } from '$lib/i18n';
-	import GrayButton from '$lib/components/buttons/gray.svelte';
-	import { fade } from 'svelte/transition';
+	import { fade, scale } from 'svelte/transition';
 	import { SocketGameControls } from '$lib/play/admin/socket_game_controls.ts';
 	import type { GameState } from '$lib/play/admin/game_state';
 
@@ -29,120 +28,99 @@ SPDX-License-Identifier: MPL-2.0
 
 	let fullscreen_open = $state(false);
 	const { t } = getLocalization();
-	let play_music = $state(false);
-
 	if (cqc_code === 'null') {
 		cqc_code = null;
 	}
+
+	const join_url =
+		window.location.host === 'classquiz.de' ? 'cquiz.de' : `${window.location.host}/play`;
+	// "123456" reads better on a projector as "123 456"
+	const pretty_pin = $derived(game_pin.length === 6 ? `${game_pin.slice(0, 3)} ${game_pin.slice(3)}` : game_pin);
+	const player_count = $derived(game_state.players.length ?? 0);
 </script>
 
-<div class="w-full h-full">
-	<!-- <AudioPlayer bind:play={play_music} /> -->
-	<div class="grid grid-cols-3 pt-12">
-		<!--mt-12 -->
-		<div class="flex justify-center">
-			<p class="m-auto text-2xl">
-				{$t('play_page.join_description', {
-					url:
-						window.location.host === 'classquiz.de'
-							? 'cquiz.de'
-							: `${window.location.host}/play`,
-					pin: game_pin
-				})}
+<div class="min-h-screen w-full px-6 py-10 flex flex-col items-center gap-8 text-ink dark:text-ink-dark">
+	<div class="w-full max-w-5xl grid md:grid-cols-[1fr_auto] gap-6">
+		<div
+			class="rounded-3xl bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10 shadow-xl shadow-brand-500/10 p-8 flex flex-col justify-center"
+		>
+			<p class="text-2xl text-ink/70 dark:text-ink-dark/70">
+				{$t('host.join_at')}
+				<span class="font-bold text-ink dark:text-ink-dark">{join_url}</span>
+			</p>
+			<p class="mt-4 text-sm font-semibold uppercase tracking-widest text-ink/50 dark:text-ink-dark/50">
+				{$t('words.pin')}
+			</p>
+			<p
+				class="font-mono font-black text-7xl md:text-8xl tracking-[0.12em] text-brand-600 dark:text-brand-300 select-all"
+			>
+				{pretty_pin}
 			</p>
 		</div>
-		<img
+		<button
+			type="button"
 			onclick={() => (fullscreen_open = true)}
-			alt="QR code to join the game"
-			src="/api/v1/utils/qr/{game_pin}"
-			class="block mx-auto w-1/2 dark:bg-white shadow-2xl rounded-sm hover:cursor-pointer"
-		/>
-		{#if cqc_code}
-			<div class="m-auto">
-				<div class="flex justify-center my-4">
-					<p class="m-auto text-2xl">
-						{#if game_state.players.length <= 1}
-							{$t('play_page.players_waiting', {
-								count: game_state.players.length ?? 0
-							})}
-						{:else}
-							{$t('play_page.players_waiting_plural', {
-								count: game_state.players.length ?? 0
-							})}
-						{/if}
-					</p>
-				</div>
-				<div class="flex-col flex justify-center">
-					<p class="mx-auto">{$t('play_page.join_by_entering_code')}</p>
-					<ControllerCodeDisplay code={cqc_code} />
-				</div>
-			</div>
-		{:else}
-			<div class="flex justify-center">
-				<p class="m-auto text-2xl">
-					{#if game_state.players.length <= 1}
-						{$t('play_page.players_waiting', {
-							count: game_state.players.length ?? 0
-						})}
-					{:else}
-						{$t('play_page.players_waiting_plural', {
-							count: game_state.players.length ?? 0
-						})}
-					{/if}
-				</p>
-			</div>
-		{/if}
+			class="rounded-3xl bg-white p-4 shadow-xl shadow-brand-500/10 border border-brand-100 dark:border-white/10 hover:scale-[1.02] transition-transform justify-self-center"
+			aria-label={$t('host.show_qr')}
+			title={$t('host.show_qr')}
+		>
+			<img alt="QR code to join the game" src="/api/v1/utils/qr/{game_pin}" class="size-44 md:size-56" />
+		</button>
 	</div>
-	<p class="text-3xl text-center">
-		{$t('words.pin')}: <span class="select-all">{game_pin}</span>
-	</p>
-	<div class="flex justify-center w-full mt-4">
-		<div>
-			<GrayButton
-				disabled={game_state.players.length < 1}
-				onclick={() => {
-					socket_game_controls.start_game();
-				}}
-				>{$t('admin_page.start_game')}
-			</GrayButton>
+
+	{#if cqc_code}
+		<div class="w-full max-w-5xl rounded-3xl bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10 p-6 text-center">
+			<p class="text-lg">{$t('play_page.join_by_entering_code')}</p>
+			<ControllerCodeDisplay code={cqc_code} />
 		</div>
+	{/if}
+
+	<div class="w-full max-w-5xl flex flex-wrap items-center justify-between gap-4">
+		<p class="text-3xl font-extrabold">
+			{player_count === 1
+				? $t('play_page.players_waiting', { count: player_count })
+				: $t('play_page.players_waiting_plural', { count: player_count })}
+		</p>
+		<button
+			type="button"
+			disabled={player_count < 1}
+			onclick={() => socket_game_controls.start_game()}
+			class="px-10 py-4 rounded-2xl bg-brand-500 hover:bg-brand-600 text-white text-2xl font-bold shadow-lg shadow-brand-500/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+			>{$t('admin_page.start_game')}</button
+		>
 	</div>
-	<div class="flex flex-row w-full mt-4 px-10 flex-wrap">
-		{#if game_state.players.length > 0}
-			{#each game_state.players as player}
-				<div class="p-2 m-2 border-2 border-[#B07156] rounded-sm hover:cursor-pointer">
-					<span
-						class="hover:line-through text-lg"
-						onclick={() => {
-							socket_game_controls.kick_player(player.username, game_state.players);
-						}}>{player.username}</span
-					>
-					<!--					<button>{$t('words.kick')}</button>-->
-				</div>
-			{/each}
-		{/if}
+
+	<div class="w-full max-w-5xl flex flex-wrap gap-3">
+		{#each game_state.players as player (player.username)}
+			<button
+				type="button"
+				in:scale|global={{ start: 0.6, duration: 250 }}
+				onclick={() => socket_game_controls.kick_player(player.username, game_state.players)}
+				title={player.connected === false ? $t('host.offline') : $t('host.click_to_kick')}
+				class="px-5 py-2.5 rounded-full bg-surface dark:bg-surface-dark border-2 border-brand-200 dark:border-brand-800 text-xl font-semibold hover:border-red-400 hover:text-red-600 hover:line-through transition-colors {player.connected ===
+				false
+					? 'opacity-40 border-dashed'
+					: ''}"
+				>{player.username}</button
+			>
+		{:else}
+			<p class="text-xl text-ink/50 dark:text-ink-dark/50">{$t('host.waiting_for_players')}</p>
+		{/each}
 	</div>
 </div>
 
 {#if fullscreen_open}
-	<div
-		class="fixed top-0 left-0 z-50 w-screen h-screen bg-black/50 flex p-2"
+	<button
+		type="button"
+		class="fixed top-0 left-0 z-50 w-screen h-screen bg-black/60 flex p-4"
 		transition:fade|global={{ duration: 80 }}
 		onclick={() => (fullscreen_open = false)}
-		tabindex="0"
-		role="button"
-		aria-label="Close modal"
-		onkeydown={(e) =>
-			e.key === 'Enter' || e.key === ' '
-				? () => {
-						fullscreen_open = false;
-					}
-				: null}
+		aria-label="Close"
 	>
 		<img
 			alt="QR code to join the game"
 			src="/api/v1/utils/qr/{game_pin}"
-			class="object-contain rounded-sm m-auto h-full bg-white"
+			class="object-contain rounded-3xl m-auto h-full bg-white p-6"
 		/>
-	</div>
+	</button>
 {/if}

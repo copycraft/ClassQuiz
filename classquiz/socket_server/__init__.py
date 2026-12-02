@@ -7,7 +7,6 @@ import base64
 import hashlib
 import json
 import os
-import random
 
 import socketio
 from cryptography.fernet import Fernet
@@ -18,7 +17,6 @@ from classquiz.db.models import (
     QuizQuestionType,
     GameSession,
     GamePlayer,
-    VotingQuizAnswer,
     AnswerDataList,
     AnswerData,
 )
@@ -33,17 +31,21 @@ from classquiz.socket_server.helpers import (
 from .models import (
     RejoinGameData,
     JoinGameData,
-    ReturnQuestion,
     SubmitAnswerData,
     RegisterAsAdminData,
     KickPlayerInput,
     ConnectSessionIdEvent,
+    ReturnQuestion,  # noqa: F401  (imported from here by routers/live.py)
 )
 
+from classquiz.socket_server.answers import MAX_POINTS, calculate_score, score_answer, set_answer  # noqa: F401
 from classquiz.socket_server.export_helpers import save_quiz_to_storage
 from classquiz.socket_server.session import get_session, save_session
+from classquiz.socket_server import host_state, student_paced
 
-sio = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins=[])
+# Pings every 10s and a 15s timeout: a tablet that drops out is noticed within ~25s (default up to 45s),
+# so its name can be reclaimed and the teacher sees it as offline.
+sio = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins=[], ping_interval=10, ping_timeout=15)
 settings = settings()
 
 
@@ -57,28 +59,9 @@ fernet = Fernet(get_fernet_key())
 
 
 async def generate_final_results(game_data: PlayGame, game_pin: str) -> dict:
-    results = {}
-    for i in range(len(game_data.questions)):
-        redis_res = await redis.lrange(f"game_session:{game_pin}:{i}", 0, -1)
-        if not redis_res:
-            continue
-        else:
-            results[str(i)] = [json.loads(a) for a in redis_res]
-    return results
+    return await host_state.final_results(game_data, game_pin)
 
 
-def calculate_score(z: float, t: int) -> int:
-    t = t * 1000
-    res = (t - z) / t
-    return int(res * 1000)
-
-
-async def set_answer(game_pin: str, q_index: int, data: AnswerData) -> int:
-    # Appending is atomic, so concurrent submissions can't overwrite each other
-    key = f"game_session:{game_pin}:{q_index}"
-    answer_count = await redis.rpush(key, data.model_dump_json())
-    await redis.expire(key, 7200)
-    return answer_count
 
 
 @sio.event
@@ -92,35 +75,51 @@ async def rejoin_game(sid: str, data: dict):
     except ValidationError as e:
         await sio.emit("error", room=sid)
         print(e)
-    redis_sid_key = f"game_session:{data.game_pin}:players:{data.username}"
-    old_sid = await redis.get(redis_sid_key)
+        return
+    if await host_state.is_kicked(data.game_pin, data.username):
+        await sio.emit("kick", room=sid)
+        return
+    old_sid = await redis.get(f"game_session:{data.game_pin}:players:{data.username}")
     if old_sid != data.old_sid:
         return
-    encrypted_datetime = fernet.encrypt(datetime.now().isoformat().encode("utf-8")).decode("utf-8")
-    await sio.emit("time_sync", encrypted_datetime, room=sid)
-    await redis.set(redis_sid_key, sid)
+    game_data = PlayGame.model_validate_json(redis_res)
+    await _restore_player(sid, game_data, data.game_pin, data.username, old_sid)
+
+
+async def _restore_player(sid: str, game_data: PlayGame, game_pin: str, username: str, old_sid: str | None):
+    """Moves a returning player onto this connection and sends them the screen the game is on.
+
+    Used for a tablet that reconnects (it remembers its previous connection in a cookie) and for a player
+    who comes back on another device by entering the same name after their old connection dropped.
+    """
+    await redis.set(f"game_session:{game_pin}:players:{username}", sid, ex=7200)
     await redis.srem(
-        f"game_session:{data.game_pin}:players",
-        GamePlayer(username=data.username, sid=data.old_sid).model_dump_json(),
+        f"game_session:{game_pin}:players",
+        GamePlayer(username=username, sid=old_sid).model_dump_json(),
     )
     await redis.sadd(
-        f"game_session:{data.game_pin}:players",
-        GamePlayer(username=data.username, sid=sid).model_dump_json(),
+        f"game_session:{game_pin}:players",
+        GamePlayer(username=username, sid=sid).model_dump_json(),
     )
-    game_data = PlayGame.model_validate_json(redis_res)
     session = {
-        "game_pin": data.game_pin,
-        "username": data.username,
+        "game_pin": game_pin,
+        "username": username,
         "sid_custom": sid,
         "admin": False,
     }
     await save_session(sid, sio, session)
-    await sio.enter_room(sid, data.game_pin)
-    await sio.emit(
-        "rejoined_game",
-        game_data.to_player_data(),
-        room=sid,
-    )
+    # Only now: the client echoes time_sync straight away, and measuring ping needs the saved session.
+    encrypted_datetime = fernet.encrypt(datetime.now().isoformat().encode("utf-8")).decode("utf-8")
+    await sio.emit("time_sync", encrypted_datetime, room=sid)
+    await sio.enter_room(sid, game_pin)
+    await sio.emit("rejoined_game", {**game_data.to_player_data()[0], "username": username}, room=sid)
+    await host_state.mark_connected(sio, game_pin, username)
+    if not game_data.started:
+        return
+    if game_data.options.pacing == "student":
+        await student_paced.start_or_resume_player(sio, game_data, game_pin, username, sid, datetime.now())
+    else:
+        await host_state.resume_player(sio, game_data, game_pin, username, sid, datetime.now())
 
 
 @sio.event
@@ -136,17 +135,25 @@ async def join_game(sid: str, data: dict):
         print(e)
         return
     game_data = PlayGame.model_validate_json(redis_res)
-    if game_data.started:
-        await sio.emit("game_already_started", room=sid)
-        return
+    student_paced_game = game_data.options.pacing == "student"
     # +++ START checking captcha +++
     if game_data.captcha_enabled:
         captcha_res = check_captcha(data.captcha)
         if not captcha_res:
             return
     # --- END checking captcha ---
-    if await redis.get(f"game_session:{data.game_pin}:players:{data.username}") is not None:
-        await sio.emit("username_already_exists", room=sid)
+    existing_sid = await redis.get(f"game_session:{data.game_pin}:players:{data.username}")
+    if existing_sid is not None:
+        # The name is taken. If its owner dropped out (dead tablet, other device), this is them coming back.
+        if not await host_state.is_kicked(data.game_pin, data.username) and await host_state.is_disconnected(
+            data.game_pin, data.username
+        ):
+            await _restore_player(sid, game_data, data.game_pin, data.username, existing_sid)
+        else:
+            await sio.emit("username_already_exists", room=sid)
+        return
+    if game_data.started and not student_paced_game:  # student-paced games take latecomers
+        await sio.emit("game_already_started", room=sid)
         return
 
     session = {
@@ -183,6 +190,11 @@ async def join_game(sid: str, data: dict):
     await sio.emit("time_sync", encrypted_datetime, room=sid)
     # --- Time-Sync ---
     await sio.enter_room(sid, data.game_pin)
+    if student_paced_game and game_data.started:
+        await sio.emit("start_game", room=sid)
+        await student_paced.start_or_resume_player(
+            sio, game_data, data.game_pin, data.username, sid, datetime.now()
+        )
 
 
 @sio.event
@@ -195,6 +207,14 @@ async def start_game(sid: str, _data: dict):
     await game_data.save(session["game_pin"])
     await redis.delete(f"game_in_lobby:{game_data.user_id.hex}")
     await sio.emit("start_game", room=session["game_pin"])
+    if game_data.options.pacing == "student":
+        now = datetime.now()
+        for username in await student_paced.player_names(session["game_pin"]):
+            player_sid = await student_paced.player_sid(session["game_pin"], username)
+            if player_sid:
+                await student_paced.start_or_resume_player(
+                    sio, game_data, session["game_pin"], username, player_sid, now
+                )
 
 
 @sio.event
@@ -207,19 +227,25 @@ async def register_as_admin(sid: str, data: dict):
         return
     game_pin = data.game_pin
     game_id = data.game_id
-    if await redis.get(f"game_session:{game_pin}") is not None:
+    game_raw = await redis.get(f"game:{game_pin}")
+    if game_raw is None:
+        await sio.emit("game_not_found", room=sid)
+        return
+    game = PlayGame.model_validate_json(game_raw)
+    # The game id is the secret in the teacher's host link; only that link may control the game.
+    if str(game.game_id) != game_id:
         await sio.emit("already_registered_as_admin", room=sid)
         return
+    # Registered before = the teacher's tab is back (reload, dropped Wi-Fi): it takes over and is
+    # sent where the game stands instead of being refused.
+    reconnecting = await redis.get(f"game_session:{game_pin}") is not None
     await GameSession(admin=sid, game_id=game_id, answers=[]).save(game_pin)
-    await sio.emit(
-        "registered_as_admin",
-        {"game_id": game_id, "game": await redis.get(f"game:{game_pin}")},
-        room=sid,
-    )
     session = {"game_pin": game_pin, "admin": True, "remote": False}
     await save_session(sid, sio, session)
     await sio.enter_room(sid, game_pin)
     await sio.enter_room(sid, f"admin:{data.game_pin}")
+    state = await host_state.snapshot(game, game_pin, datetime.now()) if reconnecting else None
+    await sio.emit("registered_as_admin", {"game_id": game_id, "game": game_raw, "state": state}, room=sid)
 
 
 @sio.event
@@ -232,6 +258,7 @@ async def get_question_results(sid: str, data: dict):
     game_data = await PlayGame.get_from_redis(game_pin)
     game_data.question_show = False
     await game_data.save(game_pin)
+    await host_state.mark_results_shown(game_pin, int(float(data["question_number"])))
     await sio.emit("question_results", answer_data_list.model_dump(), room=game_pin)
 
 
@@ -243,11 +270,12 @@ async def set_question_number(sid: str, data: str):
         return
     game_pin = session["game_pin"]
     game_data = await PlayGame.get_from_redis(session["game_pin"])
+    if game_data.options.pacing == "student":  # players move on by themselves
+        return
     game_data.current_question = int(float(data))
     game_data.question_show = True
     await game_data.save(session["game_pin"])
     await redis.set(f"game:{session['game_pin']}:current_time", datetime.now().isoformat(), ex=7200)
-    temp_return = game_data.model_dump(include={"questions"})["questions"][int(float(data))]
     if game_data.questions[int(float(data))].type == QuizQuestionType.SLIDE:
         await sio.emit(
             "set_question_number",
@@ -257,17 +285,11 @@ async def set_question_number(sid: str, data: str):
             room=sid,
         )
         return
-    if game_data.questions[int(float(data))].type == QuizQuestionType.VOTING:
-        for i in range(len(temp_return["answers"])):
-            temp_return["answers"][i] = VotingQuizAnswer(**temp_return["answers"][i])
-    temp_return["type"] = game_data.questions[int(float(data))].type
-    if temp_return["type"] == QuizQuestionType.ORDER:
-        random.shuffle(temp_return["answers"])
     await sio.emit(
         "set_question_number",
         {
             "question_index": int(float(data)),
-            "question": ReturnQuestion(**temp_return).model_dump(),
+            "question": host_state.player_question(game_data, int(float(data))),
         },
         room=game_pin,
     )
@@ -287,6 +309,19 @@ async def submit_answer(sid: str, data: dict):
     question_index = int(float(data.question_index))
     game_data = await PlayGame.get_from_redis(session["game_pin"])
 
+    if game_data.options.pacing == "student":
+        await student_paced.submit(
+            sio,
+            game_data,
+            session["game_pin"],
+            session["username"],
+            sid,
+            data,
+            float(session.get("ping", 0)),
+            now,
+        )
+        return
+
     if question_index != game_data.current_question:
         await sio.emit("question_not_active", room=sid)
         return
@@ -300,14 +335,12 @@ async def submit_answer(sid: str, data: dict):
     latency = int(float(session["ping"]))
     time_q_started = datetime.fromisoformat(await redis.get(f"game:{session['game_pin']}:current_time"))
     diff = (time_q_started - now).total_seconds() * 1000  # - timedelta(milliseconds=latency)
-    score = 0
-    if answer_right:
-        score = calculate_score(
-            abs(diff) - latency,
-            int(float(game_data.questions[question_index].time)),
-        )
-        if score > 1000:
-            score = 1000
+    score = score_answer(
+        answer_right,
+        abs(diff) - latency,
+        int(float(game_data.questions[question_index].time)),
+        game_data.options.accuracy_only,
+    )
     await redis.hincrby(f"game_session:{session['game_pin']}:player_scores", session["username"], score)
     answer_data = AnswerData(
         username=session["username"],
@@ -317,13 +350,14 @@ async def submit_answer(sid: str, data: dict):
         score=score,
     )
     answer_count = await set_answer(game_pin=session["game_pin"], q_index=question_index, data=answer_data)
-    player_count = await redis.scard(f"game_session:{session['game_pin']}:players")
-    await sio.emit("player_answer", {})
-    if answer_count == player_count:
+    # Offline tablets can't answer, so they don't hold the question open for everyone else.
+    player_count = await host_state.connected_count(session["game_pin"])
+    await sio.emit("player_answer", {"username": session["username"]}, room=f"admin:{session['game_pin']}")
+    if answer_count >= player_count:
         game_data = await PlayGame.get_from_redis(session["game_pin"])
         game_data.question_show = False
         await game_data.save(session["game_pin"])
-        await sio.emit("everyone_answered", {})
+        await sio.emit("everyone_answered", {}, room=session["game_pin"])
 
 
 @sio.event
@@ -333,6 +367,11 @@ async def get_final_results(sid: str, _data: dict):
         return
     game_data = await PlayGame.get_from_redis(session["game_pin"])
     results = await generate_final_results(game_data, session["game_pin"])
+    await host_state.mark_final_shown(session["game_pin"])
+    # The server's totals, so every podium is right, also on screens that reconnected mid-game.
+    await sio.emit(
+        "final_scores", {"player_scores": await host_state.all_scores(session["game_pin"])}, room=session["game_pin"]
+    )
     await sio.emit("final_results", results, room=session["game_pin"])
 
 
@@ -386,6 +425,7 @@ async def kick_player(sid: str, data: dict):
         return
 
     player_sid = await redis.get(f"game_session:{session['game_pin']}:players:{data.username}")
+    await host_state.mark_kicked(session["game_pin"], data.username)  # no coming back by reconnecting
     await redis.srem(
         f"game_session:{session['game_pin']}:players",
         GamePlayer(username=data.username, sid=player_sid).model_dump_json(),
@@ -448,7 +488,62 @@ async def save_quiz(sid: str):
     if not session["admin"]:
         return
     await save_quiz_to_storage(session["game_pin"])
-    await sio.emit("results_saved_successfully")
+    await sio.emit("results_saved_successfully", room=sid)
+
+
+async def _student_paced_game(session: dict) -> PlayGame | None:
+    if "game_pin" not in session:
+        return None
+    game = await PlayGame.get_from_redis(session["game_pin"])
+    return game if game.options.pacing == "student" else None
+
+
+@sio.event
+async def sp_next(sid: str, _data=None):
+    """A player in a student-paced game moves on to their next question."""
+    session = await get_session(sid, sio)
+    if session.get("admin") or "username" not in session:
+        return
+    game = await _student_paced_game(session)
+    if game is not None:
+        await student_paced.next_question(sio, game, session["game_pin"], session["username"], sid, datetime.now())
+
+
+@sio.event
+async def sp_get_state(sid: str, _data=None):
+    """The teacher's live view asks for every player's progress (on load and after reconnecting)."""
+    session = await get_session(sid, sio)
+    if not session.get("admin"):
+        return
+    game = await _student_paced_game(session)
+    if game is not None:
+        await sio.emit("sp_state", await student_paced.admin_state(game, session["game_pin"]), room=sid)
+
+
+@sio.event
+async def end_game(sid: str, _data=None):
+    """The teacher ends a student-paced game; everyone sees the final scores."""
+    session = await get_session(sid, sio)
+    if not session.get("admin"):
+        return
+    if await _student_paced_game(session) is not None:
+        await student_paced.end_game(sio, session["game_pin"])
+
+
+@sio.event
+async def disconnect(sid: str, *_args):
+    """A player's tablet dropped out: tell the teacher, and let them come back under the same name."""
+    try:
+        session = await get_session(sid, sio)
+    except Exception:  # never joined a game, or the session already expired
+        return
+    if session.get("admin") or "username" not in session or "game_pin" not in session:
+        return
+    pin, username = session["game_pin"], session["username"]
+    # If they already reconnected on a new connection, this old one going away changes nothing.
+    if await redis.get(f"game_session:{pin}:players:{username}") != sid:
+        return
+    await host_state.mark_disconnected(sio, pin, username)
 
 
 @sio.event
@@ -457,4 +552,4 @@ async def connect(sid: str, _environ, _auth):
     print("Connection opened with handler")
     sio_session = {"session_id": session_id}
     await sio.save_session(sid, sio_session)
-    await sio.emit("session_id", ConnectSessionIdEvent(session_id=session_id).dict())
+    await sio.emit("session_id", ConnectSessionIdEvent(session_id=session_id).dict(), room=sid)

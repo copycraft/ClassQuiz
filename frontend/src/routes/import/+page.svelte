@@ -16,8 +16,25 @@ SPDX-License-Identifier: MPL-2.0
 	let url_input = $state('');
 	let file_input: File[] = $state();
 	let kahoot_regex = /^https:\/\/create\.kahoot\.it\/details\/.*\/?([a-zA-Z-\d]{36})\/?$/;
+	// Quizizz is now Wayground; links to a public quiz look like wayground.com/admin/quiz/<24-char id>/<name>
+	let quizizz_regex =
+		/^https?:\/\/(?:www\.)?(?:quizizz|wayground)\.com\/(?:admin\/)?quiz\/([a-fA-F\d]{24})(?:[/?#].*)?$/;
 
-	let url_valid = $derived(kahoot_regex.test(url_input));
+	type Source = 'kahoot' | 'quizizz';
+	let source: Source = $state('kahoot');
+	const source_regex = { kahoot: kahoot_regex, quizizz: quizizz_regex };
+	const sources: [Source, string][] = [
+		['kahoot', 'Kahoot!'],
+		['quizizz', 'Quizizz']
+	];
+
+	// Pasting a link from the other site switches the source to match it.
+	$effect(() => {
+		if (kahoot_regex.test(url_input)) source = 'kahoot';
+		else if (quizizz_regex.test(url_input)) source = 'quizizz';
+	});
+
+	let url_valid = $derived(source_regex[source].test(url_input));
 	let is_loading = $state(false);
 
 	const submit = async (e: Event) => {
@@ -26,8 +43,12 @@ SPDX-License-Identifier: MPL-2.0
 			return;
 		}
 		is_loading = true;
-		const regex_res = kahoot_regex.exec(url_input);
-		const res = await fetch(`/api/v1/quiz/import/${regex_res[1]}`, {
+		const regex_res = source_regex[source].exec(url_input);
+		const endpoint =
+			source === 'quizizz'
+				? `/api/v1/quiz/import/quizizz/${regex_res[1].toLowerCase()}`
+				: `/api/v1/quiz/import/${regex_res[1]}`;
+		const res = await fetch(endpoint, {
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json'
@@ -35,7 +56,17 @@ SPDX-License-Identifier: MPL-2.0
 		});
 
 		if (res.status === 200) {
+			if (source === 'quizizz') {
+				const body = await res.json();
+				if (body.skipped > 0) {
+					alert($t('import_page.quizizz_skipped', { count: body.skipped }));
+				}
+			}
 			window.location.href = '/dashboard';
+		} else if (source === 'quizizz' && res.status === 404) {
+			alert($t('import_page.quizizz_not_found'));
+		} else if (source === 'quizizz' && res.status === 400) {
+			alert($t('import_page.quizizz_nothing_importable'));
 		} else if (res.status === 400) {
 			/*			alertModal.set({
 				open: true,
@@ -51,7 +82,7 @@ SPDX-License-Identifier: MPL-2.0
 			});*/
 			alert('Quiz is probably private!');
 		} else {
-			alert(`Kahoot replied with ${res.status}`);
+			alert(`${source === 'quizizz' ? 'Quizizz' : 'Kahoot'} replied with ${res.status}`);
 		}
 		is_loading = false;
 	};
@@ -126,7 +157,24 @@ SPDX-License-Identifier: MPL-2.0
 				<div class="grid grid-cols-2">
 					<form onsubmit={submit}>
 						<div class="w-full mt-4 h-full flex flex-col">
-							<h2 class="text-center text-2xl">{$t('import_page.a_kahoot_quiz')}</h2>
+							<h2 class="text-center text-2xl">
+								{$t('import_page.a_kahoot_or_quizizz_quiz')}
+							</h2>
+							<div class="flex justify-center gap-2 mt-2" role="radiogroup">
+								{#each sources as [value, label]}
+									<button
+										type="button"
+										role="radio"
+										aria-checked={source === value}
+										class="px-3 py-1 rounded-sm ring-2 transition-colors"
+										class:ring-sky-600={source === value}
+										class:bg-sky-600={source === value}
+										class:text-white={source === value}
+										class:ring-gray-500={source !== value}
+										onclick={() => (source = value)}>{label}</button
+									>
+								{/each}
+							</div>
 							<div class="dark:bg-gray-800 bg-white p-4 rounded-lg">
 								<div class="relative bg-inherit w-full">
 									<input
@@ -135,7 +183,9 @@ SPDX-License-Identifier: MPL-2.0
 										name="email"
 										type="url"
 										class="w-full peer bg-transparent h-10 rounded-lg text-gray-700 dark:text-white placeholder-transparent ring-2 px-2 ring-gray-500 focus:ring-sky-600 focus:outline-hidden focus:border-rose-600"
-										placeholder="https://create.kahoot.it/details/something"
+										placeholder={source === 'quizizz'
+											? 'https://wayground.com/admin/quiz/...'
+											: 'https://create.kahoot.it/details/something'}
 										class:ring-red-700={!url_valid}
 										class:ring-green-600={url_valid}
 									/>
@@ -146,11 +196,15 @@ SPDX-License-Identifier: MPL-2.0
 										{$t('words.url')}
 									</label>
 									<p class="text-sm">
-										{$t('import_page.url_should_look_like_this')}
+										{source === 'quizizz'
+											? $t('import_page.quizizz_url_should_look_like_this')
+											: $t('import_page.url_should_look_like_this')}
 									</p>
 								</div>
 								<p class="mt-2">
-									{$t('import_page.side_import_kahoot')}
+									{source === 'quizizz'
+										? $t('import_page.side_import_quizizz')
+										: $t('import_page.side_import_kahoot')}
 								</p>
 							</div>
 

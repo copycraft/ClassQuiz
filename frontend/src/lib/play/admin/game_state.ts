@@ -17,6 +17,7 @@ export interface IGameState {
 	timer_res: string;
 	question_results: any;
 	answer_count: number;
+	answered: string[]; // who answered the current question
 	shown_question_now: number;
 	final_results: Array<null> | Array<Array<PlayerAnswer>>;
 	game_started: boolean;

@@ -28,7 +28,7 @@ SPDX-License-Identifier: MPL-2.0
 	<a
 		{href}
 		{target}
-		class="w-full px-4 py-2 leading-5 text-black dark:text-white transition-colors duration-200 transform bg-gray-50 dark:bg-gray-700 rounded-sm text-center hover:bg-gray-300 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-gray-600"
+		class="w-full px-4 py-2.5 leading-5 font-medium text-ink dark:text-ink-dark transition-colors duration-200 bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10 rounded-xl text-center hover:bg-brand-50 dark:hover:bg-white/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400 disabled:cursor-not-allowed disabled:opacity-50"
 		{onclick}
 		class:flex
 		class:block={!flex}
@@ -39,7 +39,7 @@ SPDX-License-Identifier: MPL-2.0
 {:else}
 	<button
 		{disabled}
-		class="w-full px-4 py-2 leading-5 text-black dark:text-white transition-colors duration-200 transform bg-gray-50 dark:bg-gray-700 rounded-sm text-center hover:bg-gray-300 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-gray-600"
+		class="w-full px-4 py-2.5 leading-5 font-medium text-ink dark:text-ink-dark transition-colors duration-200 bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10 rounded-xl text-center hover:bg-brand-50 dark:hover:bg-white/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-400 disabled:cursor-not-allowed disabled:opacity-50"
 		{onclick}
 		class:flex
 		class:justify-center={flex}

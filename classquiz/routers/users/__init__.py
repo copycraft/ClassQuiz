@@ -5,6 +5,7 @@
 
 import gzip
 import os
+import re
 from datetime import datetime
 
 import ormar
@@ -52,6 +53,51 @@ async def _sign_out_everywhere(user: User) -> None:
 
 
 router.include_router(oauth.router, tags=["users", "oauth"], prefix="/oauth")
+
+
+USERNAME_REGEX = re.compile(r"^[A-Za-z0-9._-]{3,30}$")
+# Login sessions identify users by email, so username-only accounts get an internal address that can
+# never receive mail (".invalid" is reserved for exactly this). Nobody types or sees it.
+INTERNAL_EMAIL_DOMAIN = "users.invalid"
+
+
+class RegisterInput(pydantic.BaseModel):
+    username: str
+    password: str
+
+
+class RegisterResponse(pydantic.BaseModel):
+    username: str
+    approved: bool
+
+
+@router.post("/register", response_model=RegisterResponse)
+async def register(data: RegisterInput) -> RegisterResponse:
+    """Sign up with just a username and password. The account waits for an admin's approval,
+    except the very first account, which becomes the admin."""
+    if settings.registration_disabled:
+        raise HTTPException(status_code=423, detail="registration_disabled")
+    username = data.username.strip()
+    if not USERNAME_REGEX.match(username):
+        raise HTTPException(status_code=400, detail="invalid_username")
+    if not 8 <= len(data.password) <= 100:
+        raise HTTPException(status_code=400, detail="invalid_password")
+    if await User.objects.filter(username__iexact=username).exists():
+        raise HTTPException(status_code=409, detail="username_taken")
+    first_account = await User.objects.count() == 0
+    await User(
+        id=uuid.uuid4(),
+        email=f"{username.lower()}@{INTERNAL_EMAIL_DOMAIN}",
+        username=username,
+        password=get_password_hash(data.password),
+        verified=True,
+        verify_key=None,
+        approved=first_account,
+        avatar=gzipped_user_avatar(),
+        created_at=datetime.now(),
+    ).save()
+    await redis.delete("global_user_count")
+    return RegisterResponse(username=username, approved=first_account)
 
 
 @router.post(

@@ -203,11 +203,11 @@ SPDX-License-Identifier: MPL-2.0
 </svelte:head>
 
 {#if game_pin === '' || game_pin.length < 6}
-	<div class="flex flex-col justify-center align-center w-screen h-screen">
-		<form class="flex-col flex justify-center align-center mx-auto">
-			<h1 class="text-lg text-center">{$t('words.game_pin')}</h1>
+	<div class="flex flex-col justify-center items-center w-screen h-screen px-4">
+		<form class="w-full max-w-sm flex flex-col gap-3 rounded-3xl bg-surface dark:bg-surface-dark shadow-xl shadow-brand-500/10 border border-brand-100 dark:border-white/10 p-6">
+			<h1 class="text-2xl font-extrabold text-center">{$t('words.game_pin')}</h1>
 			<input
-				class="border border-gray-400 self-center text-center text-black ring-0 outline-hidden p-2 rounded-lg focus:shadow-2xl transition-all"
+				class="w-full text-center text-2xl font-semibold rounded-2xl border-2 border-brand-100 dark:border-white/10 bg-page dark:bg-page-dark text-ink dark:text-ink-dark px-3 py-3 outline-hidden focus:border-brand-500 transition-colors"
 				bind:value={game_pin}
 				maxlength="6"
 				inputmode="numeric"
@@ -221,18 +221,18 @@ SPDX-License-Identifier: MPL-2.0
 		</form>
 	</div>
 {:else}
-	<div class="flex flex-col justify-center align-center w-screen h-screen">
-		<form onsubmit={setUsername} class="flex-col flex justify-center align-center mx-auto">
-			<h1 class="text-lg text-center">{$t('words.username')}</h1>
+	<div class="flex flex-col justify-center items-center w-screen h-screen px-4">
+		<form onsubmit={setUsername} class="w-full max-w-sm flex flex-col gap-3 rounded-3xl bg-surface dark:bg-surface-dark shadow-xl shadow-brand-500/10 border border-brand-100 dark:border-white/10 p-6">
+			<h1 class="text-2xl font-extrabold text-center">{$t('words.username')}</h1>
 			<input
-				class="border border-gray-400 self-center text-center text-black ring-0 outline-hidden p-2 rounded-lg focus:shadow-2xl transition-all"
+				class="w-full text-center text-2xl font-semibold rounded-2xl border-2 border-brand-100 dark:border-white/10 bg-page dark:bg-page-dark text-ink dark:text-ink-dark px-3 py-3 outline-hidden focus:border-brand-500 transition-colors"
 				bind:value={username}
 				maxlength="17"
 			/>
 			{#if custom_field}
-				<h1 class="text-lg text-center">{custom_field}</h1>
+				<h1 class="text-2xl font-extrabold text-center">{custom_field}</h1>
 				<input
-					class="border border-gray-400 self-center text-center text-black ring-0 outline-hidden p-2 rounded-lg focus:shadow-2xl transition-all"
+					class="w-full text-center text-2xl font-semibold rounded-2xl border-2 border-brand-100 dark:border-white/10 bg-page dark:bg-page-dark text-ink dark:text-ink-dark px-3 py-3 outline-hidden focus:border-brand-500 transition-colors"
 					bind:value={custom_field_value}
 				/>
 			{/if}

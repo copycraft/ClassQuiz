@@ -1,10 +1,12 @@
 <!--
 SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
+SPDX-FileCopyrightText: 2026 ClassQuiz contributors
 
 SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
+	// Results after each question on the teacher's screen: answer chart + leaderboard.
 	import VotingResults from './voting_results.svelte';
 	import { flip } from 'svelte/animate';
 	import { fly } from 'svelte/transition';
@@ -14,6 +16,7 @@ SPDX-License-Identifier: MPL-2.0
 	import { QuizQuestionType } from '$lib/quiz_types';
 
 	const { t } = getLocalization();
+	const LEADERBOARD_SIZE = 5;
 
 	interface Props {
 		data: any;
@@ -29,8 +32,7 @@ SPDX-License-Identifier: MPL-2.0
 
 	let { data = $bindable(), question, new_data }: Props = $props();
 
-	// let data_by_username = {};
-
+	// --- Score keeping (unchanged): `data` holds everyone's running total and feeds the final results ---
 	const group_username_by_score = (new_d: any[]): object => {
 		let ret_data = {};
 		for (const i of new_data) {
@@ -40,11 +42,13 @@ SPDX-License-Identifier: MPL-2.0
 	};
 	let score_by_username = $derived(group_username_by_score(new_data));
 
-	let player_names = $derived(Object.keys(data).sort((a, b) => {
-		const scoreA = parseFloat(data[a]) || 0;
-		const scoreB = parseFloat(data[b]) || 0;
-		return scoreB - scoreA;
-	}));
+	let player_names = $derived(
+		Object.keys(data).sort((a, b) => {
+			const scoreA = parseFloat(data[a]) || 0;
+			const scoreB = parseFloat(data[b]) || 0;
+			return scoreB - scoreA;
+		})
+	);
 
 	if (JSON.stringify(data) === '{}') {
 		for (const i of new_data) {
@@ -59,7 +63,6 @@ SPDX-License-Identifier: MPL-2.0
 			if (isNaN(data[i])) {
 				data[i] = 0;
 			}
-			console.log(score_by_username[i], '1');
 			data[i] = (score_by_username[i] ?? 0) + data[i];
 		}
 		for (const i of new_data) {
@@ -77,55 +80,61 @@ SPDX-License-Identifier: MPL-2.0
 		setTimeout(show_new_score, 1000);
 	});
 
-	// https://svelte.dev/repl/96a58afdea2248a5b7e489160ffba887?version=3.44.2
+	// --- Display ---
+	const has_chart = $derived([QuizQuestionType.ABCD, QuizQuestionType.VOTING].includes(question.type));
+	const right_count = $derived(new_data.filter((a) => a.right).length);
+	const top_players = $derived(player_names.slice(0, LEADERBOARD_SIZE));
+	const card =
+		'rounded-3xl bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10 shadow-xl shadow-brand-500/10 p-6';
 </script>
 
-<div class="h-full flex flex-col">
-	<div class="flex justify-center">
-		<div>
-			<table class="table-auto text-xl">
-				<thead>
-					<tr>
-						<th class="p-2 border-r border-r-black border-b-2 border-b-black"
-							>{$t('words.name')}</th
-						>
-						<th class="p-2 border-b-2 border-b-black"
-							>{$t('words.point', { count: 2 })}</th
-						>
-						{#if show_new_score_clicked}
-							<th in:fly|global={{ x: 300 }} class="p-2 border-b-2 border-b-black"
-								>{$t('play_page.points_added')}
-							</th>
-						{/if}
-					</tr>
-				</thead>
-				<tbody>
-					{#each player_names as player, i (player)}
-						<tr animate:flip>
-							<td class:hidden={i > 3} class="p-2 border-r border-r-black"
-								>{player}</td
-							>
-							<td class:hidden={i > 3} class="p-2">{data[player]}</td>
-							{#if show_new_score_clicked}
-								<td
-									in:fly|global={{ x: 300 }}
-									class:hidden={i > 3}
-									class="p-2"
-									class:text-red-600={score_by_username[player] === 0 ||
-										score_by_username[player] === undefined}
-								>
-									+{score_by_username[player] ?? '0'}
-								</td>
-							{/if}
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-	</div>
-	{#if [QuizQuestionType.ABCD, QuizQuestionType.VOTING, QuizQuestionType.TEXT].includes(question.type)}
-		<div class="mt-12">
+<div class="w-full max-w-7xl mx-auto px-6 pb-10 grid lg:grid-cols-2 gap-6 text-ink dark:text-ink-dark">
+	<section class={card}>
+		<h2 class="text-2xl font-extrabold mb-5">{$t('host.answers_chart')}</h2>
+		{#if has_chart}
 			<VotingResults data={new_data} {question} />
-		</div>
-	{/if}
+		{:else}
+			<div class="grid grid-cols-2 gap-4 text-center">
+				<div class="rounded-2xl bg-green-500/10 p-6">
+					<p class="text-6xl font-black text-green-600 tabular-nums">{right_count}</p>
+					<p class="text-lg">{$t('host.right')}</p>
+				</div>
+				<div class="rounded-2xl bg-red-500/10 p-6">
+					<p class="text-6xl font-black text-red-500 tabular-nums">{new_data.length - right_count}</p>
+					<p class="text-lg">{$t('host.wrong')}</p>
+				</div>
+			</div>
+		{/if}
+	</section>
+
+	<section class={card}>
+		<h2 class="text-2xl font-extrabold mb-5">{$t('host.leaderboard')}</h2>
+		<ol class="flex flex-col gap-3">
+			{#each top_players as player, i (player)}
+				<li
+					animate:flip={{ duration: 600 }}
+					class="flex items-center gap-4 rounded-2xl px-4 py-3 {i === 0
+						? 'bg-accent-400/20'
+						: 'bg-brand-50 dark:bg-white/5'}"
+				>
+					<span
+						class="grid place-items-center size-10 shrink-0 rounded-full font-black text-lg {i === 0
+							? 'bg-accent-500 text-ink'
+							: 'bg-brand-500 text-white'}">{i + 1}</span
+					>
+					<span class="flex-1 min-w-0 truncate text-2xl font-bold">{player}</span>
+					{#if show_new_score_clicked}
+						<span
+							in:fly|global={{ x: 60, duration: 400 }}
+							class="px-3 py-1 rounded-full text-lg font-bold tabular-nums {score_by_username[player]
+								? 'bg-green-500/15 text-green-600'
+								: 'bg-black/5 dark:bg-white/10 text-ink/50 dark:text-ink-dark/50'}"
+							>+{score_by_username[player] ?? 0}</span
+						>
+					{/if}
+					<span class="w-24 text-right text-2xl font-black tabular-nums">{data[player]}</span>
+				</li>
+			{/each}
+		</ol>
+	</section>
 </div>

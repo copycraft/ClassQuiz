@@ -1,80 +1,65 @@
 <!--
 SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
+SPDX-FileCopyrightText: 2026 ClassQuiz contributors
 
 SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
+	// How many players picked each answer, as horizontal bars (teacher's screen).
+	import { onMount } from 'svelte';
 	import type { Question } from '$lib/quiz_types';
 	import { QuizQuestionType } from '$lib/quiz_types';
+	import { kahoot_icons } from '$lib/play/kahoot_mode_assets/kahoot_icons.js';
+	import { getLocalization } from '$lib/i18n';
 
 	interface Props {
-		data: any;
+		data: Array<{ answer: string }>;
 		question: Question;
 	}
 
 	let { data, question }: Props = $props();
+	const { t } = getLocalization();
+	const default_colors = ['#ef476f', '#3a86ff', '#ffb703', '#06c48c'];
 
-	let quiz_answers = [];
-	let quiz_colors = [];
-	let answer_correct: boolean[] = [];
+	const answers: any[] = $derived(question.answers as any[]);
+	const counts = $derived(answers.map((a) => data.filter((d) => d.answer === a.answer).length));
+	const most = $derived(Math.max(1, ...counts));
+	const marks_right = $derived(question.type !== QuizQuestionType.VOTING);
 
-	for (const i of question.answers) {
-		quiz_answers.push(i.answer);
-		quiz_colors.push(i.color);
-		answer_correct.push(i.right);
-	}
-
-	let sorted_data = $state({});
-	for (const i of quiz_answers) {
-		sorted_data[i] = 0;
-	}
-	for (const i of data) {
-		sorted_data[i.answer] += 1;
-	}
+	// Bars start empty and grow in once the screen appears.
+	let grown = $state(false);
+	onMount(() => {
+		const id = requestAnimationFrame(() => (grown = true));
+		return () => cancelAnimationFrame(id);
+	});
 </script>
 
-<div class="flex justify-center w-full">
-	<div
-		class="m-auto w-fit gap-4 flex flex-col"
-		style="grid-template-columns: repeat({quiz_answers.length}, minmax(0, 1fr));"
-	>
-		<div class="flex gap-12">
-			{#each quiz_answers as answer}
-				<span class="text-center self-end mx-auto text-lg"
-					>{#if sorted_data[answer] > 0}{sorted_data[answer]}{/if}</span
-				>
-			{/each}
-		</div>
-		<div class="flex gap-12">
-			{#each quiz_answers as answer, i}
-				<div
-					class="w-20 self-end flex justify-center border border-black shadow-xl rounded-sm"
-					class:shadow-blue-500={answer_correct[i] &&
-						question.type !== QuizQuestionType.VOTING}
-					class:shadow-yellow-500={!answer_correct[i] &&
-						question.type !== QuizQuestionType.VOTING}
-					class:opacity-70={!answer_correct[i] &&
-						question.type !== QuizQuestionType.VOTING}
-					style="height: {(sorted_data[answer] * 20) /
-						data.length}rem; background-color: {quiz_colors[i]
-						? quiz_colors[i]
-						: 'black'}"
-				></div>
-			{/each}
-		</div>
-		<div class="flex gap-12">
-			{#each quiz_answers as answer, i}
-				<div class="w-20">
-					<p
-						class="-rotate-45 text-xl text-str"
-						class:line-through={!answer_correct[i] &&
-							question.type !== QuizQuestionType.VOTING}
-					>
-						{@html answer}
-					</p>
+<div class="flex flex-col gap-4">
+	{#each answers as answer, i}
+		{@const color = answer.color ?? default_colors[i]}
+		<div class="flex items-center gap-4">
+			<span class="grid place-items-center size-12 shrink-0 rounded-xl" style="background-color: {color}">
+				<img src={kahoot_icons[i]} alt="" class="size-6 invert" />
+			</span>
+			<div class="flex-1 min-w-0">
+				<div class="flex items-baseline justify-between gap-3 text-xl font-semibold">
+					<span class="truncate" class:opacity-60={marks_right && !answer.right}>
+						{@html answer.answer}
+						{#if marks_right && answer.right}<span
+								class="text-green-600"
+								aria-label={$t('host.right_answer')}>✓</span
+							>{/if}
+					</span>
+					<span class="tabular-nums">{counts[i]}</span>
 				</div>
-			{/each}
+				<div class="mt-1 h-5 rounded-full bg-brand-50 dark:bg-white/5 overflow-hidden">
+					<div
+						class="h-full rounded-full transition-[width] duration-700 ease-out"
+						style="width: {grown ? (100 * counts[i]) / most : 0}%; background-color: {color}"
+					></div>
+				</div>
+			</div>
 		</div>
-	</div>
+	{/each}
 </div>

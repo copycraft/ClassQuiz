@@ -123,7 +123,7 @@ async def get_current_user(token: str = Depends(oauth2_scheme)):
     except JWTError:
         raise credentials_exception
     user = await get_user_from_mail(email=token_data.email)
-    if user is None:
+    if user is None or not user.approved:
         raise credentials_exception
     return user
 

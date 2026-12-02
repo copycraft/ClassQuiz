@@ -14,6 +14,13 @@ SPDX-License-Identifier: MPL-2.0
 	import { navbarVisible } from '$lib/stores.svelte.ts';
 	import ShowEndScreen from '$lib/play/admin/final_results.svelte';
 	import KahootResults from '$lib/play/results_kahoot.svelte';
+	import StudentPacedPlayer from '$lib/play/student_paced/player.svelte';
+	import type {
+		LeaderboardEntry,
+		SpFeedback,
+		SpFinished,
+		SpQuestion
+	} from '$lib/play/student_paced/types';
 	import { getLocalization } from '$lib/i18n';
 	import Cookies from 'js-cookie';
 	const { t } = getLocalization();
@@ -55,6 +62,43 @@ SPDX-License-Identifier: MPL-2.0
 
 	let question: Question = $state();
 
+	// Student-paced games: each player gets their own questions. Listeners live here, not in the
+	// student-paced component, so events arriving right after "start" aren't missed while it mounts.
+	let student_paced = $derived(gameData?.options?.pacing === 'student');
+	let sp_question: SpQuestion | undefined = $state();
+	let sp_feedback: SpFeedback | undefined = $state();
+	let sp_finished: SpFinished | undefined = $state();
+	let sp_leaderboard: LeaderboardEntry[] = $state([]);
+
+	socket.on('sp_question', (data: SpQuestion) => {
+		gameMeta.started = true;
+		sp_feedback = undefined;
+		sp_question = data;
+	});
+	socket.on('sp_feedback', (data: SpFeedback) => {
+		gameMeta.started = true;
+		sp_feedback = data;
+	});
+	socket.on('sp_finished', (data: SpFinished) => {
+		gameMeta.started = true;
+		sp_finished = data;
+	});
+	socket.on('sp_leaderboard', (data: LeaderboardEntry[]) => {
+		sp_leaderboard = data;
+	});
+	// Server totals, so the scoreboards are right also after rejoining mid-game
+	socket.on('restore_scores', (data: { player_scores: Record<string, number> }) => {
+		scores = data.player_scores;
+	});
+	socket.on('final_scores', (data: { player_scores: Record<string, number> }) => {
+		scores = data.player_scores;
+	});
+	socket.on('sp_game_ended', (data: { player_scores: Record<string, number> }) => {
+		scores = data.player_scores;
+		final_results = [[]];
+		Cookies.remove('joined_game');
+	});
+
 	let preventReload = true;
 
 	// Functions
@@ -75,13 +119,19 @@ SPDX-License-Identifier: MPL-2.0
 		socket.emit('echo_time_sync', data);
 	});
 
+	let connection_lost = $state(false);
+	socket.on('disconnect', () => (connection_lost = true));
+
+	// Runs on the first connection and on every reconnect (tablet slept, Wi-Fi dropped, page reloaded).
 	socket.on('connect', async () => {
-		console.log('Connected!');
+		connection_lost = false;
 		const cookie_data = Cookies.get('joined_game');
 		if (!cookie_data) {
 			return;
 		}
 		const data = JSON.parse(cookie_data);
+		username = data.username;
+		game_pin = data.game_pin;
 		socket.emit('rejoin_game', {
 			old_sid: data.sid,
 			username: data.username,
@@ -103,6 +153,11 @@ SPDX-License-Identifier: MPL-2.0
 	});
 	socket.on('rejoined_game', (data) => {
 		gameData = data;
+		// Remember this connection, so the next reconnect works too (also when the server matched us by name).
+		username = data.username ?? username;
+		Cookies.set('joined_game', JSON.stringify({ sid: socket.id, username, game_pin }), {
+			expires: 3600
+		});
 		if (data.started) {
 			gameMeta.started = true;
 		}
@@ -161,6 +216,13 @@ SPDX-License-Identifier: MPL-2.0
 </script>
 
 <svelte:window onbeforeunload={confirmUnload} />
+{#if connection_lost && gameData !== undefined}
+	<div class="fixed top-3 inset-x-0 z-50 flex justify-center pointer-events-none">
+		<p class="rounded-full bg-amber-500 text-black font-semibold px-5 py-2 shadow-lg">
+			{$t('host.reconnecting')}
+		</p>
+	</div>
+{/if}
 <svelte:head>
 	<title>ClassQuiz - Play</title>
 </svelte:head>
@@ -174,6 +236,14 @@ SPDX-License-Identifier: MPL-2.0
 			<JoinGame bind:game_pin bind:game_mode bind:username />
 		{:else if JSON.stringify(final_results) !== JSON.stringify([null])}
 			<ShowEndScreen bind:data={scores} show_final_results={true} {username} />
+		{:else if student_paced && gameMeta.started}
+			<StudentPacedPlayer
+				current={sp_question}
+				feedback={sp_feedback}
+				finished={sp_finished}
+				leaderboard={sp_leaderboard}
+				{username}
+			/>
 		{:else if gameData !== undefined && question_index === ''}
 			<ShowTitle
 				title={gameData.title}

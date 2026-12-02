@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import uuid
 from datetime import datetime
-from typing import Optional, Self
+from typing import Literal, Optional, Self
 from classquiz.config import redis
 import json
 
@@ -15,6 +15,7 @@ import ormar
 from ormar import ReferentialAction
 from pydantic import (
     BaseModel,
+    Field,
     Json,
     field_validator,
     ConfigDict,
@@ -54,6 +55,8 @@ class User(ormar.Model):
     backup_code: str = ormar.String(max_length=64, min_length=64, nullable=False, default=os.urandom(32).hex())
     totp_secret: str = ormar.String(max_length=32, min_length=32, nullable=True, default=None)
     storage_used: int = ormar.BigInteger(nullable=False, default=0, minimum=0)
+    # New accounts can't log in until an admin approves them (the first account ever is approved automatically).
+    approved: bool = ormar.Boolean(nullable=False, default=False, server_default="false")
 
     ormar_config = ormar.OrmarConfig(
         tablename="users",
@@ -234,6 +237,13 @@ class TokenData(BaseModel):
     email: str | None = None
 
 
+class GameOptions(BaseModel):
+    """Per-game settings chosen in the start dialog. Games saved before this existed get the defaults."""
+
+    pacing: Literal["host", "student"] = "host"  # student: everyone answers on their own device at their own speed
+    accuracy_only: bool = False  # every right answer scores the same, no speed bonus
+
+
 class PlayGame(BaseModel):
     quiz_id: uuid.UUID | str
     description: str
@@ -251,6 +261,7 @@ class PlayGame(BaseModel):
     background_image: str | None = None
     custom_field: str | None = None
     question_show: bool = False
+    options: GameOptions = Field(default_factory=GameOptions)
 
     @classmethod
     async def get_from_redis(self, game_pin: str) -> Self:

@@ -35,6 +35,13 @@ SPDX-License-Identifier: MPL-2.0
 	navbarVisible.visible = true;
 	const { t } = getLocalization();
 
+	// Only the admin gets an answer here; for everyone else the approvals notice stays hidden.
+	let pending_sign_ups: number | null = $state(null);
+	onMount(async () => {
+		const res = await fetch('/api/v1/admin/sign-ups');
+		if (res.ok) pending_sign_ups = (await res.json()).length;
+	});
+
 	let items_to_show = $state([]);
 	let all_items: Array<any> = $state();
 	let fuse;
@@ -125,9 +132,27 @@ SPDX-License-Identifier: MPL-2.0
 	{:else}
 		<div class="flex flex-col w-full mx-auto">
 			<!--		<button
-                    class='px-4 py-2 font-medium tracking-wide text-gray-500 whitespace-nowrap dark:text-gray-400 capitalize transition-colors dark:bg-gray-700 duration-200 transform bg-[#B07156] rounded-md hover:bg-green-600 focus:outline-hidden focus:ring focus:ring-blue-300 focus:ring-opacity-80'>
+                    class='px-4 py-2 font-medium tracking-wide text-gray-500 whitespace-nowrap dark:text-gray-400 capitalize transition-colors dark:bg-gray-700 duration-200 transform bg-brand-500 text-white rounded-md hover:bg-green-600 focus:outline-hidden focus:ring focus:ring-blue-300 focus:ring-opacity-80'>
                     Primary
                 </button>-->
+			{#if pending_sign_ups !== null}
+				<div class="px-4 mb-3">
+					<a
+						href="/dashboard/approvals"
+						class="flex items-center justify-between gap-3 rounded-2xl px-4 py-3 border transition-colors {pending_sign_ups >
+						0
+							? 'bg-accent-400/20 border-accent-400 hover:bg-accent-400/30'
+							: 'bg-surface dark:bg-surface-dark border-brand-100 dark:border-white/10 hover:bg-brand-50 dark:hover:bg-white/5'}"
+					>
+						<span class="font-semibold"
+							>{pending_sign_ups > 0
+								? $t('approvals.waiting', { count: pending_sign_ups })
+								: $t('approvals.title')}</span
+						>
+						<span aria-hidden="true">→</span>
+					</a>
+				</div>
+			{/if}
 			<div class="w-full grid lg:grid-cols-4 gap-2 grid-cols-2 px-4">
 				<!-- {#if create_button_clicked}
 					<div
@@ -192,7 +217,7 @@ SPDX-License-Identifier: MPL-2.0
 				<div class="flex flex-col gap-4 mt-4 px-2">
 					{#each items_to_show as quiz}
 						<div
-							class="grid grid-cols-2 lg:grid-cols-3 w-full rounded-sm border-[#B07156] border-2 p-2 h-[20vh] overflow-hidden max-h-[20vh]"
+							class="grid grid-cols-2 lg:grid-cols-3 w-full rounded-sm border-brand-300 border-2 p-2 h-[20vh] overflow-hidden max-h-[20vh]"
 						>
 							<div class="hidden lg:flex w-auto h-full items-center relative">
 								{#if quiz.cover_image}

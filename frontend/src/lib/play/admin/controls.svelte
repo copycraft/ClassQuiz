@@ -21,6 +21,12 @@ SPDX-License-Identifier: MPL-2.0
 
 	const { t } = getLocalization();
 
+	const online = $derived(game_state.players.filter((p) => p.connected !== false).length);
+	const toggle_fullscreen = () => {
+		if (document.fullscreenElement) document.exitFullscreen();
+		else document.documentElement.requestFullscreen?.();
+	};
+
 	const show_solutions = () => {
 		socket_game_controls.show_solutions();
 		game_state.timer_res = '0';
@@ -28,15 +34,38 @@ SPDX-License-Identifier: MPL-2.0
 </script>
 
 <div
-	class="fixed top-0 w-full h-10 z-20 grid grid-cols-2"
-	style="background: {bg_color ? bg_color : 'transparent'}"
+	class="fixed top-0 inset-x-0 h-14 z-20 px-4 flex items-center justify-between gap-4 bg-page/85 dark:bg-page-dark/85 backdrop-blur-xl border-b border-brand-100 dark:border-white/10 text-ink dark:text-ink-dark"
+	style={bg_color ? `background: ${bg_color}` : undefined}
 	class:text-black={bg_color}
 >
-	<p class="mr-auto ml-0 col-start-1 col-end-1">
-		{game_state.selected_question === -1 ? '0' : game_state.selected_question + 1}
-		/{game_state.quiz_data.questions.length}
-	</p>
-	<div class="justify-self-end ml-auto mr-0 col-start-3 col-end-3">
+	<div class="flex items-center gap-2">
+		<p class="px-4 py-1.5 rounded-full bg-brand-50 dark:bg-white/10 font-bold tabular-nums">
+			{$t('host.question_counter', {
+				current: game_state.selected_question === -1 ? 0 : game_state.selected_question + 1,
+				total: game_state.quiz_data.questions.length
+			})}
+		</p>
+		<p
+			class="px-4 py-1.5 rounded-full font-semibold tabular-nums {online < game_state.players.length
+				? 'bg-amber-400/20 text-amber-700 dark:text-amber-300'
+				: 'bg-brand-50 dark:bg-white/10'}"
+			title={$t('host.online_hint')}
+		>
+			{$t('host.online', { online, total: game_state.players.length })}
+		</p>
+		<button
+			type="button"
+			class="btn-nav"
+			onclick={toggle_fullscreen}
+			aria-label={$t('host.fullscreen')}
+			title={$t('host.fullscreen')}
+		>
+			<svg class="size-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"
+				><path stroke-linecap="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg
+			>
+		</button>
+	</div>
+	<div class="flex items-center gap-2">
 		{#if game_state.selected_question + 1 === game_state.quiz_data.questions.length && ((game_state.timer_res === '0' && game_state.question_results !== null) || game_state.quiz_data?.questions?.[game_state.selected_question]?.type === QuizQuestionType.SLIDE)}
 			{#if JSON.stringify(game_state.final_results) === JSON.stringify([null])}
 				<button

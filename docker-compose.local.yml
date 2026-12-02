@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 ClassQuiz contributors
+#
+# SPDX-License-Identifier: MPL-2.0
+
+# Runs THIS repository's code. docker-compose.yml on its own pulls the published upstream images,
+# which don't contain local changes.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+#
+# Then open http://classquiz.localhost:8090 (browsers send *.localhost to this computer).
+# Not plain "localhost": pages rendered on the server fetch the API from the address the browser used,
+# and inside the frontend container "localhost" is the container itself.
+
+# Fixed project name: the database volumes (accounts, quizzes) are found again from any folder.
+name: classquiz-local
+
+services:
+  frontend:
+    environment:
+      # Without ORIGIN, the SvelteKit node server assumes https; Caddy says the real scheme in this header.
+      PROTOCOL_HEADER: x-forwarded-proto
+    extra_hosts:
+      - "classquiz.localhost:host-gateway"
+  api:
+    image: classquiz-backend:local
+    build: .
+    environment:
+      ROOT_ADDRESS: "http://classquiz.localhost:8090"
+  worker:
+    image: classquiz-backend:local
+    build: .
+  proxy:
+    image: classquiz-caddy:local
+    build:
+      context: .
+      dockerfile: Dockerfile.caddy
+    ports: !override
+      - "8090:8080"

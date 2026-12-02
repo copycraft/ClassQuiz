@@ -254,7 +254,7 @@ This should be okay, right?
 					<div
 						transition:fade={{ duration: 60 }}
 						class="p-2 transition rounded-sm"
-						class:bg-[#B07156]={selected === i}
+						class:bg-brand-500={selected === i} class:text-white={selected === i}
 						class:bg-gray-700={selected !== i}
 						onmouseenter={() => (selected = i)}
 						onmousedown={execute_action}

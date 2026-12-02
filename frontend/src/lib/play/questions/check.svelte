@@ -10,7 +10,7 @@ SPDX-License-Identifier: MPL-2.0
 	import { kahoot_icons } from '$lib/play/kahoot_mode_assets/kahoot_icons';
 	import CircularTimer from '$lib/play/circular_progress.svelte';
 	// import CircularTimer from '$lib/play/circular_progress.svelte';
-	const default_colors = ['#D6EDC9', '#B07156', '#7F7057', '#4E6E58'];
+	const default_colors = ['#ef476f', '#3a86ff', '#ffb703', '#06c48c'];
 
 	interface Props {
 		question: Question;
@@ -57,7 +57,13 @@ SPDX-License-Identifier: MPL-2.0
 	<div
 		class="absolute top-0 bottom-0 left-0 right-0 m-auto rounded-full h-fit w-fit border-2 border-black shadow-2xl z-40"
 	>
-		<CircularTimer text={timer_res} progress={circular_progress} color="#ef4444" />
+		{#if game_mode === 'lite'}
+			<span class="grid place-items-center size-20 rounded-full bg-white text-black text-3xl font-bold"
+				>{timer_res}</span
+			>
+		{:else}
+			<CircularTimer text={timer_res} progress={circular_progress} color="#ef4444" />
+		{/if}
 	</div>
 
 	<div class="grid grid-rows-2 grid-flow-col auto-cols-auto gap-2 w-full p-4 h-full">
@@ -74,6 +80,11 @@ SPDX-License-Identifier: MPL-2.0
 			>
 				{#if game_mode === 'kahoot'}
 					<img class="h-2/3 inline-block m-auto" alt="Icon" src={kahoot_icons[i]} />
+				{:else if game_mode === 'lite'}
+					<span class="m-auto flex flex-col items-center gap-2">
+						<img class="h-14 max-h-[40%]" alt="" src={kahoot_icons[i]} />
+						<span class="text-xl font-semibold">{answer.answer}</span>
+					</span>
 				{:else}
 					<p class="m-auto">{answer.answer}</p>
 				{/if}

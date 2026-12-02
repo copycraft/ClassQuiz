@@ -1,16 +1,18 @@
 <!--
 SPDX-FileCopyrightText: 2023 Marlon W (Mawoka)
+SPDX-FileCopyrightText: 2026 ClassQuiz contributors
 
 SPDX-License-Identifier: MPL-2.0
 -->
 
 <script lang="ts">
+	// The question as shown on the teacher's screen / projector during a teacher-paced game.
 	import { QuizQuestionType } from '$lib/quiz_types';
 	import type { QuizData } from '$lib/quiz_types';
 	import { get_foreground_color } from '$lib/helpers.js';
 	import { kahoot_icons } from '$lib/play/kahoot_mode_assets/kahoot_icons.js';
-	import CircularTimer from '$lib/play/circular_progress.svelte';
 	import MediaComponent from '$lib/editor/MediaComponent.svelte';
+	import TimerRing from './timer_ring.svelte';
 	import { getLocalization } from '$lib/i18n';
 
 	interface Props {
@@ -18,6 +20,7 @@ SPDX-License-Identifier: MPL-2.0
 		selected_question: number;
 		timer_res: string;
 		answer_count: number;
+		waiting_for?: string[]; // connected players who haven't answered yet
 		default_colors: string[];
 	}
 
@@ -26,89 +29,133 @@ SPDX-License-Identifier: MPL-2.0
 		selected_question,
 		timer_res = $bindable(),
 		answer_count,
+		waiting_for = [],
 		default_colors
 	}: Props = $props();
+	const WAITING_SHOWN = 12;
 
 	const { t } = getLocalization();
 
-	let circular_progress = $derived.by(() => {
-		try {
-			return (
-				1 -
-				((100 / parseInt(quiz_data.questions[selected_question].time)) *
-					parseInt(timer_res)) /
-					100
-			);
-		} catch {
-			return 0;
-		}
-	});
+	const question = $derived(quiz_data.questions[selected_question]);
+	const revealed = $derived(timer_res === '0');
+	const answers: any = $derived(question.answers);
+	const is_choice = $derived(
+		[QuizQuestionType.ABCD, QuizQuestionType.VOTING, QuizQuestionType.CHECK].includes(question.type)
+	);
+	// Votes have no right answer; only real questions highlight it when time is up.
+	const marks_right = $derived([QuizQuestionType.ABCD, QuizQuestionType.CHECK].includes(question.type));
+	// Order questions: the stored order is the solution, so it's hidden until the reveal.
+	const order_items = $derived(
+		question.type === QuizQuestionType.ORDER
+			? revealed
+				? answers
+				: [...answers].sort((a, b) => a.answer.localeCompare(b.answer))
+			: []
+	);
 </script>
 
-<div class="flex flex-col justify-center w-screen h-1/6">
-	<h1 class="text-6xl text-center">
-		{@html quiz_data.questions[selected_question].question}
-	</h1>
-	<!--			<span class='text-center py-2 text-lg'>{$t('admin_page.time_left')}: {timer_res}</span>-->
-	<div class="grid grid-cols-3 my-2">
-		<span></span>
-		<div class="m-auto">
-			<CircularTimer text={timer_res} progress={circular_progress} color="#ef4444" />
-		</div>
-		<p class="m-auto text-3xl">
-			{$t('admin_page.answers_submitted', { answer_count: answer_count })}
-		</p>
+<div class="w-full max-w-7xl mx-auto px-6 pb-8 flex flex-col gap-6 text-ink dark:text-ink-dark">
+	<div
+		class="rounded-3xl bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10 shadow-xl shadow-brand-500/10 px-8 py-6"
+	>
+		<h1 class="text-center text-4xl md:text-5xl font-extrabold leading-tight">
+			{@html question.question}
+		</h1>
 	</div>
-</div>
-{#if quiz_data.questions[selected_question].image !== null}
-	<div class="flex w-full">
-		<MediaComponent
-			src={quiz_data.questions[selected_question].image}
-			muted={false}
-			css_classes="max-h-[20vh] object-cover mx-auto mb-8 w-auto"
-		/>
-	</div>
-{/if}
-{#if quiz_data.questions[selected_question].type === QuizQuestionType.ABCD || quiz_data.questions[selected_question].type === QuizQuestionType.VOTING || quiz_data.questions[selected_question].type === QuizQuestionType.CHECK}
-	<div class="grid grid-rows-2 grid-flow-col auto-cols-auto gap-2 w-full p-4">
-		{#each quiz_data.questions[selected_question].answers as answer, i}
-			<div
-				class="rounded-lg h-fit flex border-2 border-black"
-				style="background-color: {answer.color ?? default_colors[i]};"
-				class:opacity-50={!answer.right &&
-					timer_res === '0' &&
-					quiz_data.questions[selected_question].type === QuizQuestionType.ABCD}
-			>
-				<img
-					class="w-14 inline-block pl-4"
-					alt="icon"
-					style="color: {get_foreground_color(answer.color ?? default_colors[i])}"
-					src={kahoot_icons[i]}
+
+	<div class="grid grid-cols-[auto_1fr_auto] items-center gap-6">
+		<TimerRing seconds_left={parseInt(timer_res) || 0} total_seconds={parseInt(question.time) || 0} />
+		<div class="flex justify-center min-h-0">
+			{#if question.image}
+				<MediaComponent
+					src={question.image}
+					muted={false}
+					css_classes="max-h-[34vh] w-auto rounded-3xl shadow-xl object-contain"
 				/>
-				<span
-					class="text-center text-2xl px-2 py-4 w-full"
-					style="color: {get_foreground_color(answer.color ?? default_colors[i])}"
-					>{answer.answer}</span
-				>
-				<span class="pl-4 w-10"></span>
-			</div>
-		{/each}
+			{/if}
+		</div>
+		<div class="text-center min-w-32">
+			<p class="text-6xl font-black tabular-nums">{answer_count}</p>
+			<p class="text-lg text-ink/60 dark:text-ink-dark/60">{$t('host.answers')}</p>
+		</div>
 	</div>
-{:else if quiz_data.questions[selected_question].type === QuizQuestionType.TEXT}
-	{#if timer_res === '0'}
-		<div class="grid grid-cols-2 gap-2 w-full p-4">
-			{#each quiz_data.questions[selected_question].answers as answer, i}
-				<div class="rounded-lg h-fit flex bg-[#B07156]">
-					<span class="text-center text-2xl px-2 py-4 w-full text-black"
-						>{answer.answer}</span
-					>
-					<span class="pl-4 w-10"></span>
+
+	{#if !revealed && waiting_for.length > 0}
+		<div class="flex flex-wrap items-center gap-2 text-lg">
+			<span class="text-ink/60 dark:text-ink-dark/60">{$t('host.still_answering')}</span>
+			{#each waiting_for.slice(0, WAITING_SHOWN) as name (name)}
+				<span class="px-3 py-1 rounded-full bg-brand-50 dark:bg-white/10 font-semibold">{name}</span>
+			{/each}
+			{#if waiting_for.length > WAITING_SHOWN}
+				<span class="text-ink/60 dark:text-ink-dark/60">+{waiting_for.length - WAITING_SHOWN}</span>
+			{/if}
+		</div>
+	{/if}
+
+	{#if is_choice}
+		<div class="grid md:grid-cols-2 gap-4">
+			{#each answers as answer, i}
+				{@const color = answer.color ?? default_colors[i]}
+				{@const dimmed = revealed && marks_right && !answer.right}
+				<div
+					class="relative rounded-2xl min-h-24 flex items-center gap-5 px-5 py-4 shadow-lg transition-all duration-500 {dimmed
+						? 'opacity-30 scale-[0.97]'
+						: ''}"
+					style="background-color: {color}; color: {get_foreground_color(color)}"
+				>
+					<span class="grid place-items-center size-14 shrink-0 rounded-xl bg-white/90 shadow-sm">
+						<img src={kahoot_icons[i]} alt="" class="size-8" />
+					</span>
+					<span class="text-2xl md:text-3xl font-bold leading-snug">{answer.answer}</span>
+					{#if revealed && marks_right && answer.right}
+						<span
+							class="ml-auto grid place-items-center size-12 shrink-0 rounded-full bg-white text-green-600 text-3xl font-black shadow"
+							aria-label={$t('host.right_answer')}>✓</span
+						>
+					{/if}
 				</div>
 			{/each}
 		</div>
-	{:else}
-		<div class="flex justify-center">
-			<p class="text-2xl">{$t('admin_page.enter_answer_into_field')}</p>
+	{:else if question.type === QuizQuestionType.TEXT}
+		<div
+			class="rounded-3xl bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10 p-8 text-center"
+		>
+			{#if revealed}
+				<p class="text-lg text-ink/60 dark:text-ink-dark/60">{$t('host.accepted_answers')}</p>
+				<div class="mt-3 flex flex-wrap justify-center gap-3">
+					{#each answers as answer}
+						<span class="px-6 py-3 rounded-2xl bg-brand-500 text-white text-3xl font-bold">{answer.answer}</span>
+					{/each}
+				</div>
+			{:else}
+				<p class="text-3xl font-semibold">{$t('host.students_typing')}</p>
+			{/if}
 		</div>
+	{:else if question.type === QuizQuestionType.RANGE}
+		<div
+			class="rounded-3xl bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10 p-8 text-center"
+		>
+			<p class="text-3xl font-semibold">
+				{$t('host.pick_a_number', { min: answers.min, max: answers.max })}
+			</p>
+			{#if revealed}
+				<p class="mt-4 text-4xl font-black text-green-600">
+					{$t('host.right_range', { min: answers.min_correct, max: answers.max_correct })}
+				</p>
+			{/if}
+		</div>
+	{:else if question.type === QuizQuestionType.ORDER}
+		<ol class="grid gap-3">
+			{#each order_items as item, i}
+				<li
+					class="rounded-2xl px-6 py-4 text-2xl font-bold flex items-center gap-4 bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10"
+				>
+					{#if revealed}
+						<span class="grid place-items-center size-10 rounded-full bg-green-600 text-white">{i + 1}</span>
+					{/if}
+					{item.answer}
+				</li>
+			{/each}
+		</ol>
 	{/if}
-{/if}
+</div>
