@@ -2,6 +2,13 @@
 #
 # SPDX-License-Identifier: MPL-2.0
 
+{
+	# Behind a tunnel or another proxy on the local network: believe it about http/https
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
 :8080 {
 	reverse_proxy * http://frontend:3000
 	reverse_proxy /api/* http://api:8000

@@ -2,7 +2,8 @@
 #
 # SPDX-License-Identifier: MPL-2.0
 
-version: "3"
+# Builds and runs this repository. Everything is reached through the proxy on port 3000.
+# Settings can be given in the environment or an .env file, see .env.example.
 
 services:
   frontend:
@@ -16,24 +17,28 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0?decode_responses=True
       API_URL: http://api:8000
+      # The proxy says whether the visitor came by http or https
+      PROTOCOL_HEADER: x-forwarded-proto
   api:
-    image: ghcr.io/mawoka-myblock/classquiz-backend:master
+    build: .
     restart: &restart always
     depends_on: &depends
-      - db
-      - redis
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
 
     environment: &env_vars # --- DON'T CHANGE FROM HERE ---
       DB_URL: "postgresql://postgres:classquiz@db:5432/classquiz" # DON'T CHANGE
       REDIS: "redis://redis:6379/0?decode_responses=True" # DON'T CHANGE
-      SECRET_KEY: "TOP_SECRET" # Don't change it manually, use the one-liner provided in the documentation
+      SECRET_KEY: "${SECRET_KEY:-}" # Empty: a random one is made on the first start and kept in the "secrets" volume
       MAX_WORKERS: "1" # Very important and DON'T CHANGE
       ACCESS_TOKEN_EXPIRE_MINUTES: 30 # DON'T CHANGE
       MEILISEARCH_URL: "http://meilisearch:7700" # DON'T CHANGE
       # -- DON'T CHANGE TILL HERE ---
 
       # --- GENERAL CONFIG ---
-      ROOT_ADDRESS: "https://classquiz.de" # CHANGE IT (without a "/" at the end)
+      ROOT_ADDRESS: "${ROOT_ADDRESS:-http://proxy:8080}" # The public address (without a "/" at the end)
 
       # --- MAIL CONFIG ---
       MAIL_PORT: "587"
@@ -70,7 +75,8 @@ services:
       #CUSTOM_OPENID_PROVIDER__SERVER_METADATA_URL: "/.well-known/openid-configuration" # Adjust if needed
 
     volumes: # Only needed if you chose the "local" storage-backend
-      - ./uploads:/app/data
+      - uploads:/app/data
+      - secrets:/app/secrets
 
   redis:
     image: valkey/valkey:alpine
@@ -92,10 +98,15 @@ services:
     volumes:
       - data:/var/lib/postgresql/data
   proxy:
-    image: ghcr.io/mawoka-myblock/classquiz-caddy:master
+    build:
+      context: .
+      dockerfile: Dockerfile.caddy
     restart: always
+    depends_on:
+      - frontend
+      - api
     ports:
-      - "8000:8080" # The 8000 can be changed.
+      - "3000:8080" # The 3000 can be changed.
   meilisearch:
     image: getmeili/meilisearch:v0.28.0
     restart: always
@@ -104,7 +115,7 @@ services:
     volumes:
       - meilisearch-data:/data.ms
   worker:
-    image: ghcr.io/mawoka-myblock/classquiz-backend:master
+    build: .
     environment: *env_vars
     depends_on: *depends
     restart: *restart
@@ -113,3 +124,5 @@ services:
 volumes:
   data:
   meilisearch-data:
+  uploads:
+  secrets:

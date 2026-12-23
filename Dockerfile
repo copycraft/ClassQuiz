@@ -49,6 +49,9 @@ WORKDIR /app
 RUN groupadd --system --gid 9999 nonroot \
 	&& useradd --system --gid 9999 --uid 9999 --create-home nonroot
 
+# Named volumes take over the owner of these folders
+RUN mkdir -p /app/data /app/secrets && chown nonroot:nonroot /app/data /app/secrets
+
 ENV PATH="/app/.venv/bin:$PATH"
 ENV PYTHONUNBUFFERED=1
 COPY *start.sh /app/

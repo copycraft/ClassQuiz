@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-import type { Handle } from '@sveltejs/kit';
+import type { Handle, HandleFetch } from '@sveltejs/kit';
 import * as jose from 'jose';
 
 /** @type {import('@sveltejs/kit').Handle} */
@@ -39,4 +39,15 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 	event.locals.email = jwt.sub;
 	return resolve(event);
+};
+
+// Pages rendered on the server ask the API directly. The address the visitor used may not lead back
+// here from inside the container (a tunnel, "localhost").
+export const handleFetch: HandleFetch = async ({ event, request, fetch }) => {
+	const url = new URL(request.url);
+	if (process.env.API_URL && url.origin === event.url.origin && url.pathname.startsWith('/api/')) {
+		request = new Request(process.env.API_URL + url.pathname + url.search, request);
+		request.headers.set('cookie', event.request.headers.get('cookie') ?? '');
+	}
+	return fetch(request);
 };
