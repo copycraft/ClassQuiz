@@ -10,7 +10,6 @@ SPDX-License-Identifier: MPL-2.0
 	import { browser } from '$app/environment';
 	import * as Sentry from '@sentry/browser';
 	import { getLocalization } from '$lib/i18n';
-	import Cookies from 'js-cookie';
 	import BrownButton from '$lib/components/buttons/brown.svelte';
 	import { hcaptcha_site_key, recaptcha_key, sentry_dsn } from '$lib/config';
 
@@ -20,13 +19,17 @@ SPDX-License-Identifier: MPL-2.0
 		game_pin: string;
 		game_mode: any;
 		username: any;
+		avatar?: string;
 	}
 
 	let {
 		game_pin = $bindable(),
 		game_mode = $bindable(),
-		username = $bindable()
+		username = $bindable(),
+		avatar
 	}: Props = $props();
+	const MIN_NAME = 2;
+	let error = $state('');
 	let custom_field = $state();
 	let custom_field_value = $state();
 	let captcha_enabled = $state();
@@ -96,9 +99,7 @@ SPDX-License-Identifier: MPL-2.0
                 title: 'Game not found',
                 body: 'The game pin you entered seems invalid.'
             });*/
-			if (browser) {
-				alert('Game not found');
-			}
+			error = $t('live.game_not_found');
 			game_pin = '';
 			return;
 		}
@@ -119,16 +120,26 @@ SPDX-License-Identifier: MPL-2.0
 		}
 	});
 
+	// Why joining didn't work, shown in the form
+	const on_refused = {
+		username_already_exists: () => (error = $t('live.name_taken')),
+		game_locked: () => (error = $t('live.game_locked')),
+		game_already_started: () => (error = $t('live.already_started'))
+	};
+	for (const [event, handler] of Object.entries(on_refused)) socket.on(event, handler);
+	onDestroy(() => {
+		for (const [event, handler] of Object.entries(on_refused)) socket.off(event, handler);
+	});
+
 	const setUsername = async (e: Event) => {
 		e.preventDefault();
-		if (username.length <= 3) {
+		username = username.trim();
+		if (username.length < MIN_NAME) {
+			error = $t('live.name_too_short');
 			return;
 		}
+		error = '';
 		let captcha_resp: string;
-		if (Cookies.get('kicked')) {
-			console.log("%cYou're Banned!", 'font-size:6rem');
-			return;
-		}
 
 		if (captcha_enabled) {
 			if (hcaptchaSitekey) {
@@ -141,7 +152,8 @@ SPDX-License-Identifier: MPL-2.0
 						username: username,
 						game_pin: game_pin,
 						captcha: captcha_resp,
-						custom_field: custom_field ? custom_field_value : undefined
+						custom_field: custom_field ? custom_field_value : undefined,
+						avatar
 					});
 				} catch (e) {
 					if (sentry_dsn !== null) {
@@ -164,7 +176,8 @@ SPDX-License-Identifier: MPL-2.0
 							username: username,
 							game_pin: game_pin,
 							captcha: token,
-							custom_field: custom_field ? custom_field_value : undefined
+							custom_field: custom_field ? custom_field_value : undefined,
+							avatar
 						});
 					});
 				});
@@ -174,15 +187,14 @@ SPDX-License-Identifier: MPL-2.0
 				username: username,
 				game_pin: game_pin,
 				captcha: undefined,
-				custom_field: custom_field ? custom_field_value : undefined
+				custom_field: custom_field ? custom_field_value : undefined,
+				avatar
 			});
 		}
 	};
 	socket.on('game_not_found', () => {
 		game_pin = '';
-		if (browser) {
-			alert('Game not found');
-		}
+		error = $t('live.game_not_found');
 	});
 	$effect(() => {
 		const cleaned = game_pin.replace(/\D/g, '');
@@ -215,6 +227,9 @@ SPDX-License-Identifier: MPL-2.0
 			<!--				use:tippy={{content: "Please enter the game pin", sticky: true, placement: 'top'}}-->
 
 			<br />
+			{#if error}
+				<p class="text-center font-semibold text-red-700 dark:text-red-300" role="alert">{error}</p>
+			{/if}
 			<div class="mt-2">
 				<BrownButton disabled={game_pin.length < 6}>{$t('words.submit')}</BrownButton>
 			</div>
@@ -223,7 +238,7 @@ SPDX-License-Identifier: MPL-2.0
 {:else}
 	<div class="flex flex-col justify-center items-center w-screen h-screen px-4">
 		<form onsubmit={setUsername} class="w-full max-w-sm flex flex-col gap-3 rounded-3xl bg-surface dark:bg-surface-dark shadow-xl shadow-brand-500/10 border border-brand-100 dark:border-white/10 p-6">
-			<h1 class="text-2xl font-extrabold text-center">{$t('words.username')}</h1>
+			<h1 class="text-2xl font-extrabold text-center">{$t('live.your_name')}</h1>
 			<input
 				class="w-full text-center text-2xl font-semibold rounded-2xl border-2 border-brand-100 dark:border-white/10 bg-page dark:bg-page-dark text-ink dark:text-ink-dark px-3 py-3 outline-hidden focus:border-brand-500 transition-colors"
 				bind:value={username}
@@ -237,8 +252,11 @@ SPDX-License-Identifier: MPL-2.0
 				/>
 			{/if}
 
+			{#if error}
+				<p class="text-center font-semibold text-red-700 dark:text-red-300" role="alert">{error}</p>
+			{/if}
 			<div class="mt-2">
-				<BrownButton disabled={username.length <= 3} onclick={setUsername}
+				<BrownButton disabled={username.trim().length < MIN_NAME} onclick={setUsername}
 					>{$t('words.submit')}</BrownButton
 				>
 			</div>

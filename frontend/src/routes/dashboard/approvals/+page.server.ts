@@ -4,10 +4,5 @@
 
 import { redirect } from '@sveltejs/kit';
 
-export const load = async ({ parent }) => {
-	const { email } = await parent();
-	if (!email) {
-		redirect(302, '/account/login?returnTo=/dashboard/approvals');
-	}
-	return {};
-};
+// Approving sign-ups is part of the admin page now; keeps old links working.
+export const load = () => redirect(302, '/dashboard/admin');

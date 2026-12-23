@@ -66,7 +66,7 @@ SPDX-License-Identifier: MPL-2.0
 		{/if}
 	</div>
 
-	<div class="grid grid-rows-2 grid-flow-col auto-cols-auto gap-2 w-full p-4 h-full">
+	<div class="grid grid-cols-2 auto-rows-fr gap-2 w-full p-2 sm:p-4 h-full">
 		{#each question.answers as answer, i}
 			<button
 				class="rounded-lg h-full flex align-middle justify-center disabled:opacity-60 p-3 border-2 border-black transition-all"
@@ -83,7 +83,7 @@ SPDX-License-Identifier: MPL-2.0
 				{:else if game_mode === 'lite'}
 					<span class="m-auto flex flex-col items-center gap-2">
 						<img class="h-14 max-h-[40%]" alt="" src={kahoot_icons[i]} />
-						<span class="text-xl font-semibold">{answer.answer}</span>
+						<span class="text-2xl lg:text-3xl font-bold">{answer.answer}</span>
 					</span>
 				{:else}
 					<p class="m-auto">{answer.answer}</p>

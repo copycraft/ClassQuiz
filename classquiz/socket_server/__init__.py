@@ -33,6 +33,7 @@ from .models import (
     JoinGameData,
     SubmitAnswerData,
     RegisterAsAdminData,
+    SetAvatarData,
     KickPlayerInput,
     ConnectSessionIdEvent,
     ReturnQuestion,  # noqa: F401  (imported from here by routers/live.py)
@@ -56,6 +57,10 @@ def get_fernet_key() -> bytes:
 
 
 fernet = Fernet(get_fernet_key())
+
+
+GET_READY_SECONDS = 3
+EXTRA_SECONDS = 10
 
 
 async def generate_final_results(game_data: PlayGame, game_pin: str) -> dict:
@@ -114,6 +119,9 @@ async def _restore_player(sid: str, game_data: PlayGame, game_pin: str, username
     await sio.enter_room(sid, game_pin)
     await sio.emit("rejoined_game", {**game_data.to_player_data()[0], "username": username}, room=sid)
     await host_state.mark_connected(sio, game_pin, username)
+    mine = (await host_state.avatars(game_pin)).get(username)
+    if mine:
+        await sio.emit("avatars", {username: mine}, room=sid)
     if not game_data.started:
         return
     if game_data.options.pacing == "student":
@@ -152,6 +160,9 @@ async def join_game(sid: str, data: dict):
         else:
             await sio.emit("username_already_exists", room=sid)
         return
+    if await host_state.is_locked(data.game_pin):
+        await sio.emit("game_locked", room=sid)
+        return
     if game_data.started and not student_paced_game:  # student-paced games take latecomers
         await sio.emit("game_already_started", room=sid)
         return
@@ -165,7 +176,8 @@ async def join_game(sid: str, data: dict):
     await save_session(sid, sio, session)
     await sio.emit(
         "joined_game",
-        game_data.to_player_data(),
+        # The name as everyone sees it: slurs in it are starred out
+        {**game_data.to_player_data()[0], "username": data.username},
         room=sid,
     )
     await redis.set(f"game_session:{data.game_pin}:players:{data.username}", sid, ex=7200)
@@ -180,6 +192,8 @@ async def join_game(sid: str, data: dict):
             data.custom_field,
         )
 
+    if data.avatar:
+        await host_state.set_avatar(sio, data.game_pin, data.username, data.avatar)
     await sio.emit(
         "player_joined",
         {"username": data.username, "sid": sid},
@@ -195,6 +209,23 @@ async def join_game(sid: str, data: dict):
         await student_paced.start_or_resume_player(
             sio, game_data, data.game_pin, data.username, sid, datetime.now()
         )
+
+
+@sio.event
+async def set_avatar(sid: str, data=None):
+    """A player in the lobby changes how their character looks."""
+    session = await get_session(sid, sio)
+    if session.get("admin") or not session.get("username"):
+        return
+    try:
+        avatar = SetAvatarData(**data).avatar
+    except (ValidationError, TypeError):
+        await sio.emit("error", room=sid)
+        return
+    pin = session["game_pin"]
+    if await host_state.is_kicked(pin, session["username"]) or (await PlayGame.get_from_redis(pin)).started:
+        return
+    await host_state.set_avatar(sio, pin, session["username"], avatar)
 
 
 @sio.event
@@ -245,6 +276,7 @@ async def register_as_admin(sid: str, data: dict):
     await sio.enter_room(sid, game_pin)
     await sio.enter_room(sid, f"admin:{data.game_pin}")
     state = await host_state.snapshot(game, game_pin, datetime.now()) if reconnecting else None
+    await sio.emit("avatars", await host_state.avatars(game_pin), room=sid)
     await sio.emit("registered_as_admin", {"game_id": game_id, "game": game_raw, "state": state}, room=sid)
 
 
@@ -258,7 +290,13 @@ async def get_question_results(sid: str, data: dict):
     game_data = await PlayGame.get_from_redis(game_pin)
     game_data.question_show = False
     await game_data.save(game_pin)
-    await host_state.mark_results_shown(game_pin, int(float(data["question_number"])))
+    question_index = int(float(data["question_number"]))
+    await host_state.mark_results_shown(game_pin, question_index)
+    # Each player's own result first, so their device goes straight to it.
+    for username, result in (await host_state.round_results(game_data, game_pin, question_index)).items():
+        player_sid = await redis.get(f"game_session:{game_pin}:players:{username}")
+        if player_sid:
+            await sio.emit("round_result", result, room=player_sid)
     await sio.emit("question_results", answer_data_list.model_dump(), room=game_pin)
 
 
@@ -272,7 +310,32 @@ async def set_question_number(sid: str, data: str):
     game_data = await PlayGame.get_from_redis(session["game_pin"])
     if game_data.options.pacing == "student":  # players move on by themselves
         return
-    game_data.current_question = int(float(data))
+    index = int(float(data))
+    if not 0 <= index < len(game_data.questions):
+        return
+    if game_data.questions[index].type != QuizQuestionType.SLIDE:
+        # "Get ready" countdown. The key makes a double click (or teacher + remote) start it only once.
+        if not await redis.set(f"game:{game_pin}:intro", "1", ex=GET_READY_SECONDS + 5, nx=True):
+            return
+        try:
+            await sio.emit(
+                "question_intro",
+                {
+                    "question_index": index,
+                    "total": len(game_data.questions),
+                    "seconds": GET_READY_SECONDS,
+                    # In shapes-only mode the question belongs on the teacher's screen.
+                    "question": None if game_data.game_mode == "kahoot" else game_data.questions[index].question,
+                },
+                room=game_pin,
+            )
+            await sio.sleep(GET_READY_SECONDS)
+        finally:
+            await redis.delete(f"game:{game_pin}:intro")
+        if await host_state.is_final_shown(game_pin):  # ended during the countdown
+            return
+        game_data = await PlayGame.get_from_redis(game_pin)
+    game_data.current_question = index
     game_data.question_show = True
     await game_data.save(session["game_pin"])
     await redis.set(f"game:{session['game_pin']}:current_time", datetime.now().isoformat(), ex=7200)
@@ -282,8 +345,9 @@ async def set_question_number(sid: str, data: str):
             {
                 "question_index": int(float(data)),
             },
-            room=sid,
+            room=f"admin:{game_pin}",
         )
+        await sio.emit("look_up", room=game_pin)  # slides are only on the teacher's screen
         return
     await sio.emit(
         "set_question_number",
@@ -365,14 +429,64 @@ async def get_final_results(sid: str, _data: dict):
     session: dict = await get_session(sid, sio)
     if not session["admin"]:
         return
-    game_data = await PlayGame.get_from_redis(session["game_pin"])
-    results = await generate_final_results(game_data, session["game_pin"])
-    await host_state.mark_final_shown(session["game_pin"])
-    # The server's totals, so every podium is right, also on screens that reconnected mid-game.
-    await sio.emit(
-        "final_scores", {"player_scores": await host_state.all_scores(session["game_pin"])}, room=session["game_pin"]
-    )
-    await sio.emit("final_results", results, room=session["game_pin"])
+    await finish_game(session["game_pin"])
+
+
+async def finish_game(game_pin: str) -> None:
+    """Ends a game of either kind: everyone sees the podium and the report is saved for the teacher."""
+    game_data = await PlayGame.get_from_redis(game_pin)
+    await sio.emit("avatars", await host_state.podium_avatars(game_pin), room=game_pin)
+    if game_data.options.pacing == "student":
+        await student_paced.end_game(sio, game_pin)
+    else:
+        results = await generate_final_results(game_data, game_pin)
+        await host_state.mark_final_shown(game_pin)
+        # The server's totals, so every podium is right, also on screens that reconnected mid-game.
+        await sio.emit("final_scores", {"player_scores": await host_state.all_scores(game_pin)}, room=game_pin)
+        await sio.emit("final_results", results, room=game_pin)
+    if not await host_state.all_scores(game_pin):
+        return  # nobody answered anything: no report worth keeping
+    try:
+        await save_quiz_to_storage(game_pin)
+    except Exception as e:  # e.g. the quiz was deleted meanwhile; the podium must not depend on this
+        print(f"Couldn't save the report of game {game_pin}: {e!r}")
+        return
+    await sio.emit("results_saved_successfully", room=f"admin:{game_pin}")
+
+
+class _LockGameInput(BaseModel):
+    locked: bool
+
+
+@sio.event
+async def lock_game(sid: str, data: dict):
+    """The teacher closes (or reopens) the lobby. Players who dropped out can still come back."""
+    session = await get_session(sid, sio)
+    if not session.get("admin"):
+        return
+    try:
+        locked = _LockGameInput(**data).locked
+    except (ValidationError, TypeError):
+        await sio.emit("error", room=sid)
+        return
+    await host_state.set_locked(session["game_pin"], locked)
+    await sio.emit("lock_changed", {"locked": locked}, room=f"admin:{session['game_pin']}")
+
+
+@sio.event
+async def add_time(sid: str, _data=None):
+    """The teacher gives everyone more time on the running question."""
+    session = await get_session(sid, sio)
+    if not session.get("admin"):
+        return
+    pin = session["game_pin"]
+    game = await PlayGame.get_from_redis(pin)
+    if game.options.pacing == "student" or await host_state.seconds_left(game, pin, datetime.now()) <= 0:
+        return
+    question = game.questions[game.current_question]
+    question.time = str(int(float(question.time)) + EXTRA_SECONDS)
+    await game.save(pin)
+    await sio.emit("time_added", {"question_index": game.current_question, "seconds": EXTRA_SECONDS}, room=pin)
 
 
 @sio.event
@@ -447,11 +561,12 @@ async def register_as_remote(sid: str, data: dict):
         await sio.emit("error", room=sid)
         print(e)
         return
-    await sio.emit(
-        "registered_as_admin",
-        {"game_id": data.game_id, "game": await redis.get(f"game:{data.game_pin}")},
-        room=sid,
-    )
+    game_raw = await redis.get(f"game:{data.game_pin}")
+    # Same secret as the host link: knowing just the PIN must not hand over the game and its answers.
+    if game_raw is None or str(PlayGame.model_validate_json(game_raw).game_id) != data.game_id:
+        await sio.emit("game_not_found", room=sid)
+        return
+    await sio.emit("registered_as_admin", {"game_id": data.game_id, "game": game_raw}, room=sid)
     await sio.emit("control_visibility", {"visible": False}, room=f"admin:{data.game_pin}")
     session = await get_session(sid, sio)
     session["game_pin"] = data.game_pin
@@ -527,7 +642,7 @@ async def end_game(sid: str, _data=None):
     if not session.get("admin"):
         return
     if await _student_paced_game(session) is not None:
-        await student_paced.end_game(sio, session["game_pin"])
+        await finish_game(session["game_pin"])
 
 
 @sio.event

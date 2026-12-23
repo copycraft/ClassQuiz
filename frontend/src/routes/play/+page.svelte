@@ -9,11 +9,14 @@ SPDX-License-Identifier: MPL-2.0
 	import { socket } from '$lib/socket';
 	import JoinGame from '$lib/play/join.svelte';
 	import type { Answer, Question as QuestionType } from '$lib/quiz_types';
-	import ShowTitle from '$lib/play/title.svelte';
 	import Question from '$lib/play/question.svelte';
 	import { navbarVisible } from '$lib/stores.svelte.ts';
 	import ShowEndScreen from '$lib/play/admin/final_results.svelte';
-	import KahootResults from '$lib/play/results_kahoot.svelte';
+	import PlayerScreen from '$lib/play/player_screen.svelte';
+	import { avatars, load_my_avatar } from '$lib/play/avatar/avatars.svelte';
+	import type { QuestionIntro, RoundResult } from '$lib/play/round_types';
+	import { browser } from '$app/environment';
+	import { onDestroy } from 'svelte';
 	import StudentPacedPlayer from '$lib/play/student_paced/player.svelte';
 	import type {
 		LeaderboardEntry,
@@ -99,6 +102,7 @@ SPDX-License-Identifier: MPL-2.0
 		Cookies.remove('joined_game');
 	});
 
+	const my_avatar = browser ? load_my_avatar() : undefined;
 	let preventReload = true;
 
 	// Functions
@@ -144,6 +148,8 @@ SPDX-License-Identifier: MPL-2.0
 
 	// Socket-events
 	socket.on('joined_game', (data) => {
+		username = data.username ?? username; // the server may have starred out a slur
+		avatars[username] ??= my_avatar;
 		gameData = data;
 		// eslint-disable-next-line no-undef
 		plausible('Joined Game', { props: { game_id: gameData.game_id } });
@@ -172,7 +178,38 @@ SPDX-License-Identifier: MPL-2.0
 		}
 	});
 
+	// Teacher-paced games between questions: countdown, own result, "look at the screen"
+	let intro: QuestionIntro | undefined = $state();
+	let intro_seconds = $state(0);
+	let round: RoundResult | undefined = $state();
+	let look_up = $state(false);
+	let intro_interval: ReturnType<typeof setInterval> | undefined;
+	onDestroy(() => clearInterval(intro_interval));
+
+	socket.on('question_intro', (data: QuestionIntro) => {
+		gameMeta.started = true;
+		round = undefined;
+		look_up = false;
+		intro = data;
+		intro_seconds = data.seconds;
+		clearInterval(intro_interval);
+		intro_interval = setInterval(() => {
+			if (intro_seconds > 1) intro_seconds -= 1;
+		}, 1000);
+	});
+	socket.on('round_result', (data: RoundResult) => {
+		round = data;
+	});
+	socket.on('look_up', () => {
+		round = undefined;
+		look_up = true;
+	});
+
 	socket.on('set_question_number', (data) => {
+		clearInterval(intro_interval);
+		intro = undefined;
+		round = undefined;
+		look_up = false;
 		solution = undefined;
 		restart();
 		question = data.question;
@@ -189,17 +226,12 @@ SPDX-License-Identifier: MPL-2.0
 		answer_results = data;
 	});
 
-	socket.on('username_already_exists', () => {
-		window.alert('Username already exists!');
-	});
-
+	// The server keeps a removed name out of this game. The device itself may join others: tablets are shared.
 	socket.on('kick', () => {
-		window.alert('You got kicked');
+		Cookies.remove('joined_game');
 		preventReload = false;
-		game_pin = '';
-		username = '';
-		Cookies.set('kicked', 'value', { expires: 1 });
-		window.location.reload();
+		window.alert($t('live.removed'));
+		window.location.assign('/');
 	});
 	socket.on('final_results', (data) => {
 		final_results = data;
@@ -233,7 +265,7 @@ SPDX-License-Identifier: MPL-2.0
 >
 	<div>
 		{#if !gameMeta.started && gameData === undefined}
-			<JoinGame bind:game_pin bind:game_mode bind:username />
+			<JoinGame bind:game_pin bind:game_mode bind:username avatar={my_avatar} />
 		{:else if JSON.stringify(final_results) !== JSON.stringify([null])}
 			<ShowEndScreen bind:data={scores} show_final_results={true} {username} />
 		{:else if student_paced && gameMeta.started}
@@ -244,12 +276,14 @@ SPDX-License-Identifier: MPL-2.0
 				leaderboard={sp_leaderboard}
 				{username}
 			/>
+		{:else if intro}
+			<PlayerScreen view="ready" {intro} seconds={intro_seconds} />
+		{:else if look_up}
+			<PlayerScreen view="look_up" />
+		{:else if round}
+			<PlayerScreen view="result" {username} result={round} />
 		{:else if gameData !== undefined && question_index === ''}
-			<ShowTitle
-				title={gameData.title}
-				description={gameData.description}
-				cover_image={gameData.cover_image}
-			/>
+			<PlayerScreen view="lobby" {username} title={gameData.title} />
 		{:else if gameMeta.started && gameData !== undefined && question_index !== '' && answer_results === undefined}
 			{#key unique}
 				<div class="text-black dark:text-black">
@@ -257,18 +291,7 @@ SPDX-License-Identifier: MPL-2.0
 				</div>
 			{/key}
 		{:else if gameMeta.started && answer_results !== undefined}
-			{#if answer_results === null}
-				<div class="w-full flex justify-center">
-					<h1 class="text-3xl">{$t('admin_page.no_answers')}</h1>
-				</div>
-			{:else}
-				<div>
-					<h2 class="text-center text-3xl mb-8">{$t('words.result', { count: 2 })}</h2>
-				</div>
-				{#key unique}
-					<KahootResults {username} question_results={answer_results} bind:scores />
-				{/key}
-			{/if}
+			<PlayerScreen view="look_up" />
 		{/if}
 	</div>
 </div>

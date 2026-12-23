@@ -2,8 +2,15 @@
 #
 # SPDX-License-Identifier: MPL-2.0
 
+import re
+
 from pydantic import BaseModel, field_validator, ValidationInfo
 from classquiz.db.models import QuizQuestion, QuizQuestionType, VotingQuizAnswer
+from classquiz.helpers.slurs import redact_slurs
+
+
+# The chosen option of each part, see frontend/src/lib/play/avatar/draw.ts
+AVATAR_CODE = re.compile(r"[0-9]{1,2}(-[0-9]{1,2}){7}")
 
 
 class JoinGameData(BaseModel):
@@ -11,6 +18,32 @@ class JoinGameData(BaseModel):
     game_pin: str
     captcha: str | None = None
     custom_field: str | None = None
+    avatar: str | None = None
+
+    @field_validator("avatar", mode="before")
+    def bad_avatar_is_no_avatar(cls, v):  # never a reason to keep someone out of the game
+        return v if isinstance(v, str) and AVATAR_CODE.fullmatch(v) else None
+
+    @field_validator("username")
+    def username_is_a_name(cls, v: str):
+        v = v.strip()
+        if not 1 <= len(v) <= 32:
+            raise ValueError("the name must have 1 to 32 characters")
+        return redact_slurs(v)
+
+    @field_validator("custom_field")
+    def custom_field_without_slurs(cls, v: str | None):
+        return redact_slurs(v) if v else v
+
+
+class SetAvatarData(BaseModel):
+    avatar: str
+
+    @field_validator("avatar")
+    def avatar_is_a_code(cls, v: str):
+        if not AVATAR_CODE.fullmatch(v):
+            raise ValueError("not a character code")
+        return v
 
 
 class RejoinGameData(BaseModel):

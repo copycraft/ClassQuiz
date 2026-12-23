@@ -8,7 +8,11 @@ SPDX-License-Identifier: MPL-2.0
 <script lang="ts">
 	import ControllerCodeDisplay from '$lib/components/controller/code.svelte';
 	import { getLocalization } from '$lib/i18n';
+	import Avatar from '$lib/play/avatar/avatar.svelte';
 	import { fade, scale } from 'svelte/transition';
+	import { onDestroy } from 'svelte';
+	import HostTools from './host_tools.svelte';
+	import { sounds } from './sounds.svelte';
 	import { SocketGameControls } from '$lib/play/admin/socket_game_controls.ts';
 	import type { GameState } from '$lib/play/admin/game_state';
 
@@ -37,9 +41,25 @@ SPDX-License-Identifier: MPL-2.0
 	// "123456" reads better on a projector as "123 456"
 	const pretty_pin = $derived(game_pin.length === 6 ? `${game_pin.slice(0, 3)} ${game_pin.slice(3)}` : game_pin);
 	const player_count = $derived(game_state.players.length ?? 0);
+
+	sounds.music(true);
+	onDestroy(() => sounds.music(false));
+	let known_players = 0;
+	$effect(() => {
+		if (player_count > known_players) sounds.join();
+		known_players = player_count;
+	});
+	const kick = (username: string) => {
+		if (confirm($t('live.remove_confirm', { name: username }))) {
+			socket_game_controls.kick_player(username, game_state.players);
+		}
+	};
 </script>
 
-<div class="min-h-screen w-full px-6 py-10 flex flex-col items-center gap-8 text-ink dark:text-ink-dark">
+<div class="min-h-screen w-full px-6 py-6 flex flex-col items-center gap-8 text-ink dark:text-ink-dark">
+	<div class="w-full max-w-5xl flex justify-end gap-1">
+		<HostTools locked={game_state.locked} />
+	</div>
 	<div class="w-full max-w-5xl grid md:grid-cols-[1fr_auto] gap-6">
 		<div
 			class="rounded-3xl bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10 shadow-xl shadow-brand-500/10 p-8 flex flex-col justify-center"
@@ -90,18 +110,20 @@ SPDX-License-Identifier: MPL-2.0
 		>
 	</div>
 
-	<div class="w-full max-w-5xl flex flex-wrap gap-3">
+	<div class="w-full max-w-5xl flex flex-wrap gap-4">
 		{#each game_state.players as player (player.username)}
 			<button
 				type="button"
 				in:scale|global={{ start: 0.6, duration: 250 }}
-				onclick={() => socket_game_controls.kick_player(player.username, game_state.players)}
+				onclick={() => kick(player.username)}
 				title={player.connected === false ? $t('host.offline') : $t('host.click_to_kick')}
-				class="px-5 py-2.5 rounded-full bg-surface dark:bg-surface-dark border-2 border-brand-200 dark:border-brand-800 text-xl font-semibold hover:border-red-400 hover:text-red-600 hover:line-through transition-colors {player.connected ===
+				class="w-36 px-3 pt-3 pb-2 flex flex-col items-center rounded-2xl bg-brand-100 dark:bg-brand-900/60 border-2 border-brand-200 dark:border-brand-800 text-xl font-semibold hover:border-red-400 hover:text-red-600 hover:line-through transition-colors {player.connected ===
 				false
 					? 'opacity-40 border-dashed'
 					: ''}"
-				>{player.username}</button
+				><Avatar name={player.username} class="size-24" /><span class="w-full truncate"
+					>{player.username}</span
+				></button
 			>
 		{:else}
 			<p class="text-xl text-ink/50 dark:text-ink-dark/50">{$t('host.waiting_for_players')}</p>

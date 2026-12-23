@@ -147,11 +147,15 @@ async def get_current_moderator(token: str = Depends(oauth2_scheme)):
 
 async def get_admin_user(token: str = Depends(oauth2_scheme)) -> User:
     user = await get_current_user(token)
-    admin_user = await User.objects.order_by(User.created_at.asc()).get()
-    if admin_user.id == user.id:
+    if user.is_admin or await is_owner(user.id):
         return user
-    else:
-        raise credentials_exception
+    raise credentials_exception
+
+
+async def is_owner(user_id) -> bool:
+    """The first account ever created owns the server: always an admin, can't be demoted or deleted."""
+    owner = await User.objects.order_by(User.created_at.asc()).first()
+    return owner.id == user_id
 
 
 async def get_current_user_optional(token: str = Depends(oauth2_scheme)) -> User | None:

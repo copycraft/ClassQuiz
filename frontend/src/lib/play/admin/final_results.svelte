@@ -9,6 +9,7 @@ SPDX-License-Identifier: MPL-2.0
 	// Final podium, shown on the teacher's screen and on every player's device.
 	import { onMount } from 'svelte';
 	import { getLocalization } from '$lib/i18n';
+	import Avatar from '$lib/play/avatar/avatar.svelte';
 	import { fade, fly } from 'svelte/transition';
 	import confetti from 'canvas-confetti';
 
@@ -60,6 +61,7 @@ SPDX-License-Identifier: MPL-2.0
 				{@const name = player_names[column.place]}
 				{#if name}
 					<div class="flex flex-col items-center min-w-0" in:fly|global={{ y: 120, delay: column.delay, duration: 600 }}>
+						<Avatar {name} mood="happy" class={column.place === 0 ? 'size-28 sm:size-36' : 'size-20 sm:size-28'} />
 						<p class="w-full text-center text-2xl font-extrabold truncate">{name}</p>
 						<p class="text-lg tabular-nums text-ink/70 dark:text-ink-dark/70">{data[name]}</p>
 						<div
@@ -81,6 +83,7 @@ SPDX-License-Identifier: MPL-2.0
 						class="flex items-center gap-4 rounded-2xl px-5 py-3 bg-surface dark:bg-surface-dark border border-brand-100 dark:border-white/10"
 					>
 						<span class="w-8 text-xl font-black text-ink/60 dark:text-ink-dark/60">{i + 4}.</span>
+						<Avatar {name} class="size-12 -my-2" />
 						<span class="flex-1 min-w-0 truncate text-xl font-bold">{name}</span>
 						<span class="text-xl font-black tabular-nums">{data[name]}</span>
 					</li>

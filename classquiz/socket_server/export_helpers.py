@@ -12,6 +12,8 @@ from classquiz.db.models import PlayGame, GameResults
 
 async def save_quiz_to_storage(game_pin: str):
     game = PlayGame.model_validate_json(await redis.get(f"game:{game_pin}"))
+    if await GameResults.objects.filter(id=game.game_id).exists():  # already saved
+        return
     player_count = await redis.scard(f"game_session:{game_pin}:players")
     answers = []
     for i in range(len(game.questions)):

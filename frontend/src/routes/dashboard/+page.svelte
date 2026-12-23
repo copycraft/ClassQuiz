@@ -11,7 +11,6 @@ SPDX-License-Identifier: MPL-2.0
 	import Footer from '$lib/footer.svelte';
 	import { signedIn } from '$lib/stores';
 	import { navbarVisible } from '$lib/stores.svelte';
-	import CommandpaletteNotice from '$lib/components/popover/commandpalettenotice.svelte';
 	// import Spinner from "$lib/Spinner.svelte";
 	import Fuse from 'fuse.js';
 	import BrownButton from '$lib/components/buttons/brown.svelte';
@@ -40,6 +39,14 @@ SPDX-License-Identifier: MPL-2.0
 	onMount(async () => {
 		const res = await fetch('/api/v1/admin/sign-ups');
 		if (res.ok) pending_sign_ups = (await res.json()).length;
+	});
+
+	// Games this teacher left open, so a closed host tab isn't the end of the game
+	let running: Array<{ pin: string; game_id: string; title: string; online: number; players: number }> =
+		$state([]);
+	onMount(async () => {
+		const res = await fetch('/api/v1/quiz/running');
+		if (res.ok) running = await res.json();
 	});
 
 	let items_to_show = $state([]);
@@ -116,7 +123,6 @@ SPDX-License-Identifier: MPL-2.0
 	<title>ClassQuiz - Dashboard</title>
 </svelte:head>
 <Analytics bind:quiz={analytics_quiz_selected} />
-<CommandpaletteNotice />
 <div class="min-h-screen flex flex-col">
 	{#if !all_items}
 		<svg class="h-8 w-8 animate-spin mx-auto my-20" viewBox="3 3 18 18">
@@ -135,10 +141,27 @@ SPDX-License-Identifier: MPL-2.0
                     class='px-4 py-2 font-medium tracking-wide text-gray-500 whitespace-nowrap dark:text-gray-400 capitalize transition-colors dark:bg-gray-700 duration-200 transform bg-brand-500 text-white rounded-md hover:bg-green-600 focus:outline-hidden focus:ring focus:ring-blue-300 focus:ring-opacity-80'>
                     Primary
                 </button>-->
+			{#each running as game (game.pin)}
+				<div class="px-4 mb-3">
+					<a
+						href="/admin?token={game.game_id}&pin={game.pin}&connect=1&cqc_code=null"
+						class="flex items-center justify-between gap-3 rounded-2xl px-4 py-3 bg-brand-500 hover:bg-brand-600 text-white transition-colors"
+					>
+						<span
+							><b>{$t('manage.still_running')}</b>
+							{@html game.title}, PIN {game.pin}, {$t('host.online', {
+								online: game.online,
+								total: game.players
+							})}</span
+						>
+						<span class="font-semibold whitespace-nowrap">{$t('manage.back_to_game')}</span>
+					</a>
+				</div>
+			{/each}
 			{#if pending_sign_ups !== null}
 				<div class="px-4 mb-3">
 					<a
-						href="/dashboard/approvals"
+						href="/dashboard/admin"
 						class="flex items-center justify-between gap-3 rounded-2xl px-4 py-3 border transition-colors {pending_sign_ups >
 						0
 							? 'bg-accent-400/20 border-accent-400 hover:bg-accent-400/30'
@@ -147,7 +170,7 @@ SPDX-License-Identifier: MPL-2.0
 						<span class="font-semibold"
 							>{pending_sign_ups > 0
 								? $t('approvals.waiting', { count: pending_sign_ups })
-								: $t('approvals.title')}</span
+								: $t('manage.title')}</span
 						>
 						<span aria-hidden="true">→</span>
 					</a>

@@ -7,7 +7,9 @@ SPDX-License-Identifier: MPL-2.0
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import { socket } from '$lib/socket';
+	import HostTools from './host_tools.svelte';
 	import { getLocalization } from '$lib/i18n';
+	import Avatar from '$lib/play/avatar/avatar.svelte';
 	import { QuizQuestionType } from '$lib/quiz_types';
 	import type { SpPlayerRow } from '$lib/play/student_paced/types';
 
@@ -136,7 +138,8 @@ SPDX-License-Identifier: MPL-2.0
 				>
 			{/each}
 		</div>
-		<div class="flex items-center gap-3">
+		<div class="flex flex-wrap items-center gap-3">
+			<HostTools locked={game_state.locked} />
 			<span class="rounded-lg bg-white dark:bg-gray-800 px-3 py-1 shadow"
 				>{$t('student_paced.join_at')}: <b class="font-mono text-lg">{game_pin}</b></span
 			>
@@ -234,6 +237,7 @@ SPDX-License-Identifier: MPL-2.0
 			{#each sorted as row, i (row.username)}
 				<div class="rounded-lg bg-white dark:bg-gray-800 shadow p-3 flex items-center gap-4">
 					<span class="w-8 text-xl text-gray-500">{i + 1}.</span>
+					<Avatar name={row.username} class="size-12 -my-2" />
 					<span class="w-48 truncate text-xl" class:opacity-40={row.connected === false}>{row.username}</span>
 					<div class="flex-1 h-4 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
 						<div

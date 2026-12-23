@@ -13,6 +13,8 @@ SPDX-License-Identifier: MPL-2.0
 	import { kahoot_icons } from './kahoot_mode_assets/kahoot_icons';
 	import CircularTimer from '$lib/play/circular_progress.svelte';
 	import { flip } from 'svelte/animate';
+	import { onDestroy } from 'svelte';
+	import PlayerScreen from './player_screen.svelte';
 	import BrownButton from '$lib/components/buttons/brown.svelte';
 	import { get_foreground_color } from '../helpers';
 	import MediaComponent from '$lib/editor/MediaComponent.svelte';
@@ -41,11 +43,13 @@ SPDX-License-Identifier: MPL-2.0
 
 	let timer_res = $state(question.time);
 	let selected_answer: string = $state();
+	let submitted = $state(false); // selected_answer is also set while still choosing (pick-all questions)
 
 	// Stop the timer if the question is answered
-	const timer = (time: string) => {
-		let seconds = Number(time);
-		let timer_interval = setInterval(() => {
+	let seconds = Number(question.time);
+	let timer_interval: ReturnType<typeof setInterval>;
+	const timer = () => {
+		timer_interval = setInterval(() => {
 			if (timer_res === '0') {
 				clearInterval(timer_interval);
 				return;
@@ -56,11 +60,22 @@ SPDX-License-Identifier: MPL-2.0
 			timer_res = seconds.toString();
 		}, 1000);
 	};
-	socket.on('everyone_answered', (_) => {
-		timer_res = '0';
+	const stop = () => (timer_res = '0');
+	const add_time = (data: { question_index: number; seconds: number }) => {
+		if (data.question_index !== Number(question_index) || timer_res === '0') return;
+		seconds += data.seconds;
+		question.time = String(Number(question.time) + data.seconds);
+		timer_res = seconds.toString();
+	};
+	socket.on('everyone_answered', stop);
+	socket.on('time_added', add_time);
+	onDestroy(() => {
+		clearInterval(timer_interval);
+		socket.off('everyone_answered', stop);
+		socket.off('time_added', add_time);
 	});
 
-	timer(question.time);
+	timer();
 
 	$effect(() => {
 		if (solution !== undefined) {
@@ -70,6 +85,7 @@ SPDX-License-Identifier: MPL-2.0
 
 	const selectAnswer = (answer: string) => {
 		selected_answer = answer;
+		submitted = true;
 		socket.emit('submit_answer', {
 			question_index: question_index,
 			answer: answer
@@ -78,6 +94,7 @@ SPDX-License-Identifier: MPL-2.0
 
 	const select_complex_answer = (data) => {
 		selected_answer = 'a';
+		submitted = true;
 		const new_array = [];
 		for (let i = 0; i < data.length; i++) {
 			new_array.push({ answer: data[i].answer });
@@ -143,16 +160,21 @@ SPDX-License-Identifier: MPL-2.0
 	const default_colors = ['#ef476f', '#3a86ff', '#ffb703', '#06c48c'];
 </script>
 
-<div class="h-screen w-screen">
+{#if submitted || timer_res === '0'}
+	<PlayerScreen view={submitted ? 'sent' : 'time_up'} />
+{:else}
+<div class="h-dvh w-full">
 	<!-- 'lite' (Fast): like 'normal' (question, pictures, answers) but with a plain countdown instead of the animated ring -->
 	{#if game_mode === 'normal' || game_mode === 'lite'}
 		<div
 			class="flex flex-col justify-start"
-			class:mt-10={[QuizQuestionType.RANGE, QuizQuestionType.ORDER, QuizQuestionType.TEXT]}
+			class:mt-10={[QuizQuestionType.RANGE, QuizQuestionType.ORDER, QuizQuestionType.TEXT].includes(
+				question.type
+			)}
 			style="height: {question.image ? '33.333333' : '16.666667'}%"
 		>
 			<h1
-				class="lg:text-2xl text-lg text-center text-black dark:text-white mt-2 break-normal mb-2"
+				class="lg:text-4xl text-2xl font-bold text-center text-ink dark:text-ink-dark px-3 mt-4 break-normal mb-2"
 			>
 				{@html question.question}
 			</h1>
@@ -182,7 +204,7 @@ SPDX-License-Identifier: MPL-2.0
 					{/if}
 				</div>
 
-				<div class="grid grid-rows-2 grid-flow-col auto-cols-auto gap-2 w-full p-4 h-full">
+				<div class="grid grid-cols-2 auto-rows-fr gap-2 w-full p-2 sm:p-4 h-full">
 					{#each question.answers as answer, i}
 						<button
 							class="rounded-lg h-full flex align-middle justify-center disabled:opacity-60 p-3 border-2 border-black"
@@ -203,7 +225,7 @@ SPDX-License-Identifier: MPL-2.0
 								<!-- Fast: the shape symbol plus the answer text -->
 								<span class="m-auto flex flex-col items-center gap-2">
 									<img class="h-14 max-h-[40%]" alt="" src={kahoot_icons[i]} />
-									<span class="text-xl font-semibold">{answer.answer}</span>
+									<span class="text-2xl lg:text-3xl font-bold">{answer.answer}</span>
 								</span>
 							{:else}
 								<p class="m-auto">{answer.answer}</p>
@@ -378,3 +400,4 @@ SPDX-License-Identifier: MPL-2.0
 		{/if}
 	{/if}
 </div>
+{/if}

@@ -23,6 +23,7 @@ from classquiz.config import redis, settings, storage, meilisearch
 from classquiz.db.models import Quiz, User, PlayGame, GameInLobby, GameOptions, QuizQuestion, QuizQuestionType
 from classquiz.helpers.box_controller import generate_code
 from classquiz.kahoot_importer.import_quiz import import_quiz
+from classquiz.socket_server.host_state import running_games
 from classquiz.quizizz_importer.import_quiz import import_quiz as import_quizizz_quiz
 from classquiz.quizizz_importer.parse import QUIZ_ID_REGEX as QUIZIZZ_ID_REGEX
 import urllib.parse
@@ -175,6 +176,12 @@ async def get_game_id(game_pin: str):
         raise HTTPException(status_code=404, detail="game not found")
     else:
         return json.loads(redis_res)["game_id"]
+
+
+@router.get("/running")
+async def list_my_running_games(user: User = Depends(get_current_user)):
+    """The teacher's own unfinished games, so a closed host tab can be opened again."""
+    return await running_games(user.id)
 
 
 @router.get("/list")

@@ -12,6 +12,8 @@ SPDX-License-Identifier: MPL-2.0
 	import Spinner from '$lib/Spinner.svelte';
 	import Controls from '$lib/play/admin/controls.svelte';
 	import Question from '$lib/play/admin/question.svelte';
+	import QuestionIntro from '$lib/play/admin/question_intro.svelte';
+	import { sounds } from '$lib/play/admin/sounds.svelte';
 	import { SocketGameControls } from '$lib/play/admin/socket_game_controls.ts';
 	import type { IGameState } from '$lib/play/admin/game_state.ts';
 
@@ -37,12 +39,43 @@ SPDX-License-Identifier: MPL-2.0
 		game_state.question_results = null;
 		game_state.shown_question_now = data.question_index;
 		game_state.timer_res = game_state.quiz_data.questions[data.question_index].time;
-		game_state.selected_question = game_state.selected_question + 1;
+		game_state.selected_question = data.question_index;
+		intro = undefined;
 		game_state.answer_count = 0;
 		game_state.answered = [];
 
 		clearInterval(timer_interval);
 		timer(game_state.timer_res);
+		if (is_slide()) return;
+		sounds.go();
+		sounds.music(true);
+	});
+
+	let intro: { question_index: number; total: number; seconds: number } | undefined = $state();
+	socket.on('question_intro', (data) => (intro = data));
+
+	const is_slide = () =>
+		game_state.quiz_data.questions[game_state.selected_question]?.type === QuizQuestionType.SLIDE;
+
+	socket.on('time_added', (data) => {
+		if (data.question_index !== game_state.selected_question || game_state.timer_res === '0') return;
+		seconds += data.seconds;
+		const question = game_state.quiz_data.questions[data.question_index];
+		question.time = String(Number(question.time) + data.seconds);
+		game_state.timer_res = seconds.toString();
+	});
+
+	// Time is up, everyone answered or the teacher stopped it: one sound for all of them.
+	let was_running = false;
+	$effect(() => {
+		const left = Number(game_state.timer_res);
+		const running = game_state.selected_question >= 0 && left > 0 && !is_slide();
+		if (running && left <= 5) sounds.tick();
+		if (was_running && !running && !intro) {
+			sounds.music(false);
+			sounds.time_up();
+		}
+		was_running = running;
 	});
 
 	socket.on('solutions', (_) => {
@@ -54,6 +87,8 @@ SPDX-License-Identifier: MPL-2.0
 		final_results_clicked = true;
 		game_state.timer_res = '0';
 		game_state.final_results = data;
+		intro = undefined;
+		sounds.music(false);
 	});
 
 	socket.on('everyone_answered', (_) => {
@@ -63,6 +98,7 @@ SPDX-License-Identifier: MPL-2.0
 	socket.on('question_results', (data) => {
 		game_state.question_results = data;
 		game_state.timer_res = '0';
+		sounds.results();
 	});
 
 	socket.on('player_answer', (d) => {
@@ -86,8 +122,9 @@ SPDX-License-Identifier: MPL-2.0
 			.map((p) => p.username)
 	);
 
+	let seconds = 0;
 	const timer = (time: string) => {
-		let seconds = Number(time);
+		seconds = Number(time);
 		timer_interval = setInterval(() => {
 			if (game_state.timer_res === '0') {
 				clearInterval(timer_interval);
@@ -103,6 +140,16 @@ SPDX-License-Identifier: MPL-2.0
 	const socket_game_controls: SocketGameControls = new SocketGameControls(socket);
 </script>
 
+{#if intro}
+	{#key intro.question_index}
+		<QuestionIntro
+			question={game_state.quiz_data.questions[intro.question_index].question}
+			number={intro.question_index + 1}
+			total={intro.total}
+			seconds={intro.seconds}
+		/>
+	{/key}
+{/if}
 {#if game_state.control_visible}
 	<Controls {bg_color} {socket_game_controls} {game_token} bind:game_state />
 {/if}

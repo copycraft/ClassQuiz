@@ -23,6 +23,7 @@ export interface IGameState {
 	game_started: boolean;
 	quiz_data: QuizData;
 	control_visible: boolean;
+	locked: boolean; // no new players
 
 	constructor(game_id: string);
 }

@@ -57,6 +57,8 @@ class User(ormar.Model):
     storage_used: int = ormar.BigInteger(nullable=False, default=0, minimum=0)
     # New accounts can't log in until an admin approves them (the first account ever is approved automatically).
     approved: bool = ormar.Boolean(nullable=False, default=False, server_default="false")
+    # Extra admins. The first account ever created is always an admin, whatever this says.
+    is_admin: bool = ormar.Boolean(nullable=False, default=False, server_default="false")
 
     ormar_config = ormar.OrmarConfig(
         tablename="users",

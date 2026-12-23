@@ -34,6 +34,10 @@ export class SocketGameControls {
 		this.socket.emit('get_final_results', {});
 	}
 
+	add_time() {
+		this.socket.emit('add_time', {});
+	}
+
 	start_game() {
 		this.socket.emit('start_game', '');
 	}
@@ -42,7 +46,6 @@ export class SocketGameControls {
 		this.socket.emit('kick_player', { username: username });
 
 		for (let i = 0; i < players.length; i++) {
-			console.log(players[i].username, username);
 			if (players[i].username === username) {
 				players.splice(i, 1);
 				break;

@@ -12,6 +12,7 @@ SPDX-License-Identifier: MPL-2.0
 	import { fly } from 'svelte/transition';
 	import { onMount } from 'svelte';
 	import { getLocalization } from '$lib/i18n';
+	import Avatar from '$lib/play/avatar/avatar.svelte';
 	import type { Question } from '$lib/quiz_types';
 	import { QuizQuestionType } from '$lib/quiz_types';
 
@@ -113,7 +114,7 @@ SPDX-License-Identifier: MPL-2.0
 			{#each top_players as player, i (player)}
 				<li
 					animate:flip={{ duration: 600 }}
-					class="flex items-center gap-4 rounded-2xl px-4 py-3 {i === 0
+					class="flex items-center gap-3 rounded-2xl px-4 py-3 {i === 0
 						? 'bg-accent-400/20'
 						: 'bg-brand-50 dark:bg-white/5'}"
 				>
@@ -122,17 +123,18 @@ SPDX-License-Identifier: MPL-2.0
 							? 'bg-accent-500 text-ink'
 							: 'bg-brand-500 text-white'}">{i + 1}</span
 					>
+					<Avatar name={player} class="size-14 -my-2" />
 					<span class="flex-1 min-w-0 truncate text-2xl font-bold">{player}</span>
 					{#if show_new_score_clicked}
 						<span
 							in:fly|global={{ x: 60, duration: 400 }}
-							class="px-3 py-1 rounded-full text-lg font-bold tabular-nums {score_by_username[player]
+							class="px-2 py-0.5 rounded-full font-bold tabular-nums {score_by_username[player]
 								? 'bg-green-500/15 text-green-600'
 								: 'bg-black/5 dark:bg-white/10 text-ink/50 dark:text-ink-dark/50'}"
 							>+{score_by_username[player] ?? 0}</span
 						>
 					{/if}
-					<span class="w-24 text-right text-2xl font-black tabular-nums">{data[player]}</span>
+					<span class="min-w-16 text-right text-2xl font-black tabular-nums">{data[player]}</span>
 				</li>
 			{/each}
 		</ol>
