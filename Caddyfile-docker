@@ -10,6 +10,11 @@
 }
 
 :8080 {
+	# Cloudflare says here how the visitor came. A proxy between its tunnel and this one may have
+	# put "http" in X-Forwarded-Proto, and then the QR code would hold an http address.
+	@cloudflare_https header Cf-Visitor `*"https"*`
+	request_header @cloudflare_https X-Forwarded-Proto https
+
 	reverse_proxy * http://frontend:3000
 	reverse_proxy /api/* http://api:8000
 	reverse_proxy /openapi.json http://api:8000 # Only use if you need to serve the OpenAPI spec
